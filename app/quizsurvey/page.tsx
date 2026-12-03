@@ -303,7 +303,7 @@ export default function QuizSurvey() {
         {/* Right: sticky image panel */}
         <div className="quiz-img-panel" style={{ width:'42%', flexShrink:0, position:'sticky', top:0, height:'100vh', overflow:'hidden' }}>
           <Image
-            src="/assets/product-detail-2.jpg"
+            src="/assets/Vanilla Hour in the WAER Box.png"
             alt=""
             fill
             style={{ objectFit:'cover', objectPosition:'center' }}
