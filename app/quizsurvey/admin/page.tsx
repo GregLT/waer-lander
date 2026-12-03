@@ -10,9 +10,12 @@ type Row = {
   completed: boolean
   q1: string | null
   q2_rating: number | null
+  q2_text: string | null
+  q_brand: string | null
   q3_rating: number | null
-  q3_why: string[] | null
+  q3_why_other: string | null
   q4: string | null
+  q4_other: string | null
   q5: string[] | null
   q6: string | null
   q7: string | null
@@ -68,7 +71,7 @@ function BarChart({ counts, total }: { counts: Record<string, number>; total: nu
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       {Object.entries(counts).map(([label, n]) => (
         <div key={label} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div style={{ width: 180, fontSize: 13, color: '#444', flexShrink: 0 }}>{label}</div>
+          <div style={{ width: 200, fontSize: 13, color: '#444', flexShrink: 0 }}>{label}</div>
           <div style={{ flex: 1, background: '#eee', borderRadius: 3, height: 18 }}>
             <div
               style={{
@@ -80,7 +83,7 @@ function BarChart({ counts, total }: { counts: Record<string, number>; total: nu
               }}
             />
           </div>
-          <div style={{ width: 60, fontSize: 13, color: '#666', textAlign: 'right' }}>
+          <div style={{ width: 70, fontSize: 13, color: '#666', textAlign: 'right' }}>
             {n} ({pct(n, total)})
           </div>
         </div>
@@ -168,7 +171,7 @@ export default async function AdminPage({
   const { data, error } = await supabase
     .from('quiz_survey_responses')
     .select(
-      'id,email,quiz_result,completed,q1,q2_rating,q2_text,q3_rating,q3_why_other,q4,q4_other,q5,q6,q7,q8,started_at,completed_at'
+      'id,email,quiz_result,completed,q1,q2_rating,q2_text,q_brand,q3_rating,q3_why_other,q4,q4_other,q5,q6,q7,q8,started_at,completed_at'
     )
     .order('id', { ascending: false })
 
@@ -189,8 +192,13 @@ export default async function AdminPage({
   const q3CrossTab = countByResult(completed, 'q3_rating')
   const q5CrossTab = countByResult(completed, 'q5')
 
+  const openTextQ3 = completed.filter(r => r.q3_why_other).map(r => ({
+    rating: r.q3_rating,
+    text: r.q3_why_other,
+  }))
+
   return (
-    <main style={{ padding: '40px 32px', fontFamily: 'system-ui, sans-serif', maxWidth: 860 }}>
+    <main style={{ padding: '40px 32px', fontFamily: 'system-ui, sans-serif', maxWidth: 900 }}>
       <h1 style={{ margin: '0 0 4px', fontSize: 24, fontWeight: 700 }}>Quiz Survey Admin</h1>
       <p style={{ margin: '0 0 36px', color: '#666', fontSize: 14 }}>
         Results as of {new Date().toLocaleString('en-GB', { timeZone: 'Europe/London' })}
@@ -206,56 +214,89 @@ export default async function AdminPage({
       </section>
 
       <section style={sectionStyle}>
-        <h2 style={h2Style}>Q1 - Where did you hear about WAER?</h2>
+        <h2 style={h2Style}>Q1 - What was your main reason for taking the quiz?</h2>
         <BarChart counts={countValues(completed, 'q1')} total={completedCount} />
       </section>
 
       <section style={sectionStyle}>
-        <h2 style={h2Style}>Q2 - Did they complete the quiz? (1 = yes, 0 = no)</h2>
-        <BarChart counts={countValues(completed, 'q2_rating')} total={completedCount} />
+        <h2 style={h2Style}>Q2 - What do you think WAER is offering?</h2>
+        <BarChart counts={countValues(completed, 'q_brand')} total={completedCount} />
       </section>
 
       <section style={sectionStyle}>
-        <h2 style={h2Style}>Q3 - How well did your result match your taste? (1-5)</h2>
+        <h2 style={h2Style}>Q3 - Did they complete the quiz? (1 = yes, 0 = no)</h2>
+        <BarChart counts={countValues(completed, 'q2_rating')} total={completedCount} />
+        {completed.filter(r => r.q2_text).length > 0 && (
+          <>
+            <h3 style={{ marginTop: 20, fontSize: 14, fontWeight: 600 }}>Why they stopped (open text)</h3>
+            <ul style={{ fontSize: 13, color: '#444', paddingLeft: 20, lineHeight: 1.8 }}>
+              {completed.filter(r => r.q2_text).map(r => (
+                <li key={r.id}>{r.q2_text}</li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
+
+      <section style={sectionStyle}>
+        <h2 style={h2Style}>Q4 - How well did your results match what you expected? (1-5)</h2>
         <BarChart counts={countValues(completed, 'q3_rating')} total={completedCount} />
         <h3 style={{ marginTop: 24, fontSize: 14, fontWeight: 600 }}>By quiz result type</h3>
         <CrossTab byResult={q3CrossTab} field="Rating" />
+        {openTextQ3.length > 0 && (
+          <>
+            <h3 style={{ marginTop: 20, fontSize: 14, fontWeight: 600 }}>Open text responses</h3>
+            <ul style={{ fontSize: 13, color: '#444', paddingLeft: 20, lineHeight: 1.8 }}>
+              {openTextQ3.map((item, i) => (
+                <li key={i}><strong>{item.rating}/5:</strong> {item.text}</li>
+              ))}
+            </ul>
+          </>
+        )}
       </section>
 
       <section style={sectionStyle}>
-        <h2 style={h2Style}>Q4 - What put you off buying?</h2>
+        <h2 style={h2Style}>Q5 - What did you do after seeing your results?</h2>
         <BarChart counts={countValues(completed, 'q4')} total={completedCount} />
       </section>
 
       <section style={sectionStyle}>
-        <h2 style={h2Style}>Q5 - What stopped you buying? (ranked: index 0 = biggest barrier)</h2>
+        <h2 style={h2Style}>Q6 - What stopped you buying? (ranked: index 0 = biggest barrier)</h2>
         <BarChart counts={countValues(completed, 'q5')} total={completedCount} />
         <h3 style={{ marginTop: 24, fontSize: 14, fontWeight: 600 }}>By quiz result type</h3>
         <CrossTab byResult={q5CrossTab} field="Option" />
       </section>
 
       <section style={sectionStyle}>
-        <h2 style={h2Style}>Q6 - How interested are you in fragrance?</h2>
+        <h2 style={h2Style}>Q7 - What would most have helped you decide?</h2>
         <BarChart counts={countValues(completed, 'q6')} total={completedCount} />
       </section>
 
       <section style={sectionStyle}>
-        <h2 style={h2Style}>Q7 - What fragrance brands do you currently use?</h2>
-        <BarChart counts={countValues(completed, 'q7')} total={completedCount} />
+        <h2 style={h2Style}>Q8 - What one thing would you change about the quiz or results?</h2>
+        {completed.filter(r => r.q7).length > 0 ? (
+          <ul style={{ fontSize: 13, color: '#444', paddingLeft: 20, lineHeight: 1.8 }}>
+            {completed.filter(r => r.q7).map(r => (
+              <li key={r.id}>{r.q7}</li>
+            ))}
+          </ul>
+        ) : (
+          <p style={{ color: '#888', fontSize: 13 }}>No data yet</p>
+        )}
       </section>
 
       <section style={sectionStyle}>
-        <h2 style={h2Style}>Q8 - Which of these appeals most?</h2>
+        <h2 style={h2Style}>Q9 - Where do you usually buy fragrance?</h2>
         <BarChart counts={countValues(completed, 'q8')} total={completedCount} />
       </section>
 
       <section style={sectionStyle}>
-        <h2 style={h2Style}>Responses ({total})</h2>
+        <h2 style={h2Style}>All responses ({total})</h2>
         <div style={{ overflowX: 'auto' }}>
           <table style={{ borderCollapse: 'collapse', fontSize: 12, width: '100%' }}>
             <thead>
               <tr>
-                {['#', 'Email', 'Quiz result', 'Done', 'Q1', 'Q2', 'Q3', 'Q4', 'Started'].map((h) => (
+                {['#', 'Email', 'Quiz result', 'Done', 'Q1', 'Q2 (brand)', 'Q3 (complete?)', 'Q4 (match)', 'Started'].map((h) => (
                   <th key={h} style={thStyle}>{h}</th>
                 ))}
               </tr>
@@ -268,9 +309,9 @@ export default async function AdminPage({
                   <td style={tdStyle}>{r.quiz_result || '-'}</td>
                   <td style={{ ...tdStyle, textAlign: 'center' }}>{r.completed ? 'Y' : ''}</td>
                   <td style={tdStyle}>{r.q1 || '-'}</td>
+                  <td style={tdStyle}>{r.q_brand || '-'}</td>
                   <td style={{ ...tdStyle, textAlign: 'center' }}>{r.q2_rating ?? '-'}</td>
                   <td style={{ ...tdStyle, textAlign: 'center' }}>{r.q3_rating ?? '-'}</td>
-                  <td style={tdStyle}>{r.q4 || '-'}</td>
                   <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>
                     {new Date(r.started_at).toLocaleDateString('en-GB')}
                   </td>

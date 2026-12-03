@@ -7,22 +7,32 @@ import Image from 'next/image'
 interface Opt { k: string; label: string; hasText?: boolean; fixed?: boolean }
 
 const Q1_OPTS: Opt[] = [
-  { k: 'find_me',  label: 'Find a fragrance for me' },
-  { k: 'gift',     label: 'Looking for a gift' },
-  { k: 'curious',  label: 'Just curious' },
-  { k: 'compare',  label: 'Compare with what I wear now' },
-  { k: 'discount', label: 'Wanted the discount' },
-  { k: 'other',    label: 'Other', hasText: true, fixed: true },
+  { k: 'find_me',   label: 'Find a fragrance for me' },
+  { k: 'gift',      label: 'Looking for a gift' },
+  { k: 'curious',   label: 'Just curious' },
+  { k: 'compare',   label: 'Compare with what I wear now' },
+  { k: 'instagram', label: 'Saw it on Instagram' },
+  { k: 'tiktok',    label: 'Saw it on TikTok' },
+  { k: 'discount',  label: 'Wanted the discount' },
+  { k: 'other',     label: 'Other', hasText: true, fixed: true },
+]
+
+const Q_BRAND_OPTS: Opt[] = [
+  { k: 'vial_rotate',  label: 'Fine fragrance in a travel vial you can refill and rotate' },
+  { k: 'quiz_only',    label: 'A fragrance quiz to recommend scents' },
+  { k: 'samples',      label: 'Fragrance samples to try before buying full size' },
+  { k: 'subscription', label: 'A fragrance subscription service' },
+  { k: 'not_sure',     label: 'Not sure', fixed: true },
 ]
 
 const Q4_OPTS: Opt[] = [
-  { k: 'left',       label: 'Left straight away' },
-  { k: 'browsed',    label: 'Browsed the site' },
-  { k: 'saved',      label: 'Saved it for later' },
-  { k: 'compared',   label: 'Compared other brands' },
-  { k: 'shared',     label: 'Shared with someone' },
-  { k: 'bought_else',label: 'Bought elsewhere' },
-  { k: 'other',      label: 'Other', hasText: true, fixed: true },
+  { k: 'left',        label: 'Left straight away' },
+  { k: 'browsed',     label: 'Browsed the site' },
+  { k: 'saved',       label: 'Saved it for later' },
+  { k: 'compared',    label: 'Compared other brands' },
+  { k: 'shared',      label: 'Shared with someone' },
+  { k: 'bought_else', label: 'Bought elsewhere' },
+  { k: 'other',       label: 'Other', hasText: true, fixed: true },
 ]
 
 const Q5_OPTS: Opt[] = [
@@ -38,23 +48,23 @@ const Q5_OPTS: Opt[] = [
 ]
 
 const Q6_OPTS: Opt[] = [
-  { k: 'sample',   label: 'Free sample' },
-  { k: 'price',    label: 'Lower entry price' },
-  { k: 'guarantee',label: 'Money-back guarantee' },
-  { k: 'reviews',  label: 'Reviews' },
-  { k: 'detail',   label: 'More detail on my results' },
-  { k: 'advice',   label: 'Advice from a real person' },
-  { k: 'nothing',  label: 'Nothing would have', fixed: true },
+  { k: 'sample',    label: 'Free sample' },
+  { k: 'price',     label: 'Lower entry price' },
+  { k: 'guarantee', label: 'Money-back guarantee' },
+  { k: 'reviews',   label: 'Reviews' },
+  { k: 'detail',    label: 'More detail on my results' },
+  { k: 'advice',    label: 'Advice from a real person' },
+  { k: 'nothing',   label: 'Nothing would have', fixed: true },
 ]
 
 const Q8_OPTS: Opt[] = [
-  { k: 'sephora',      label: 'Sephora' },
-  { k: 'boots',        label: 'Boots' },
-  { k: 'brand_sites',  label: 'Brand websites' },
-  { k: 'tiktok_shop',  label: 'TikTok Shop' },
-  { k: 'amazon',       label: 'Amazon' },
-  { k: 'dept_stores',  label: 'Department stores' },
-  { k: 'other',        label: 'Other', hasText: true, fixed: true },
+  { k: 'sephora',     label: 'Sephora' },
+  { k: 'boots',       label: 'Boots' },
+  { k: 'brand_sites', label: 'Brand websites' },
+  { k: 'tiktok_shop', label: 'TikTok Shop' },
+  { k: 'amazon',      label: 'Amazon' },
+  { k: 'dept_stores', label: 'Department stores' },
+  { k: 'other',       label: 'Other', hasText: true, fixed: true },
 ]
 
 // ─── UTILS ───────────────────────────────────────────────────────────────────
@@ -81,12 +91,13 @@ function getDevice() {
 
 // ─── TYPES ───────────────────────────────────────────────────────────────────
 type Screen =
-  | 'intro' | 'q1' | 'q2' | 'q3' | 'q4' | 'q5' | 'q6' | 'q7' | 'q8'
+  | 'intro' | 'q1' | 'q_brand' | 'q2' | 'q3' | 'q4' | 'q5' | 'q6' | 'q7' | 'q8'
   | 'submitting' | 'thanks' | 'done'
 
 interface Answers {
   q1?: string
   q1_other?: string
+  q_brand?: string
   q2_rating?: number    // 1 = completed quiz, 0 = did not complete
   q2_text?: string      // why they did not complete (if q2_rating = 0)
   q3_rating?: number
@@ -103,17 +114,17 @@ interface Answers {
   q8_order?: string[]
 }
 
-interface Orders { q1: Opt[]; q4: Opt[]; q5: Opt[]; q6: Opt[]; q8: Opt[] }
+interface Orders { q1: Opt[]; q_brand: Opt[]; q4: Opt[]; q5: Opt[]; q6: Opt[]; q8: Opt[] }
 
 const PROGRESS: Record<Screen, number> = {
-  intro: 0, q1: 12, q2: 24, q3: 36, q4: 48,
-  q5: 60, q6: 72, q7: 84, q8: 94, submitting: 97, thanks: 100, done: 100,
+  intro: 0, q1: 10, q_brand: 20, q2: 30, q3: 40, q4: 50,
+  q5: 60, q6: 70, q7: 80, q8: 90, submitting: 97, thanks: 100, done: 100,
 }
 
 const STEP_NUM: Partial<Record<Screen, number>> = {
-  q1: 1, q2: 2, q3: 3, q4: 4, q5: 5, q6: 6, q7: 7, q8: 8,
+  q1: 1, q_brand: 2, q2: 3, q3: 4, q4: 5, q5: 6, q6: 7, q7: 8, q8: 9,
 }
-const TOTAL_QUESTIONS = 8
+const TOTAL_QUESTIONS = 9
 
 // ─── PARTIAL SAVE ─────────────────────────────────────────────────────────────
 async function partialSave(payload: Record<string, unknown>) {
@@ -128,12 +139,12 @@ async function partialSave(payload: Record<string, unknown>) {
 
 // ─── MAIN COMPONENT ──────────────────────────────────────────────────────────
 export default function QuizSurvey() {
-  const [screen, setScreen]           = useState<Screen>('intro')
-  const [answers, setAnswers]         = useState<Answers>({})
-  const [orders, setOrders]           = useState<Orders | null>(null)
+  const [screen, setScreen]             = useState<Screen>('intro')
+  const [answers, setAnswers]           = useState<Answers>({})
+  const [orders, setOrders]             = useState<Orders | null>(null)
   const [discountCode, setDiscountCode] = useState<string | null>(null)
-  const [submitError, setSubmitError] = useState(false)
-  const [copied, setCopied]           = useState(false)
+  const [submitError, setSubmitError]   = useState(false)
+  const [copied, setCopied]             = useState(false)
   const historyRef    = useRef<Screen[]>([])
   const respondentRef = useRef('')
   const startedAtRef  = useRef(0)
@@ -155,11 +166,12 @@ export default function QuizSurvey() {
     }
 
     setOrders({
-      q1: randomize(Q1_OPTS),
-      q4: randomize(Q4_OPTS),
-      q5: randomize(Q5_OPTS),
-      q6: randomize(Q6_OPTS),
-      q8: randomize(Q8_OPTS),
+      q1:      randomize(Q1_OPTS),
+      q_brand: randomize(Q_BRAND_OPTS),
+      q4:      randomize(Q4_OPTS),
+      q5:      randomize(Q5_OPTS),
+      q6:      randomize(Q6_OPTS),
+      q8:      randomize(Q8_OPTS),
     })
   }, [])
 
@@ -192,9 +204,7 @@ export default function QuizSurvey() {
     setAnswers(updatedAnswers)
     setScreen(to)
     window.scrollTo(0, 0)
-    if (partial) {
-      partialSave(basePayload(true, to, updatedAnswers))
-    }
+    if (partial) partialSave(basePayload(true, to, updatedAnswers))
   }
 
   async function submit(finalAnswers: Answers) {
@@ -232,7 +242,6 @@ export default function QuizSurvey() {
         @media (min-width: 768px) { .quiz-img-panel { display: block; } }
       `}</style>
       <div style={{ minHeight:'100vh', display:'flex', background:'var(--color-bg)', color:'var(--color-text)' }}>
-        {/* Left: survey */}
         <div style={{ flex:1, minWidth:0, display:'flex', flexDirection:'column', justifyContent: screen === 'thanks' || screen === 'done' || screen === 'submitting' || screen === 'intro' ? 'center' : 'flex-start' }}>
           {screen !== 'intro' && screen !== 'thanks' && screen !== 'done' && screen !== 'submitting' && (
             <div style={{ height:2, background:'rgba(0,0,0,0.08)', position:'sticky', top:0, zIndex:20 }}>
@@ -264,18 +273,18 @@ export default function QuizSurvey() {
             {screen === 'submitting' && <SubmittingScreen />}
             {screen === 'thanks'     && <ThanksScreen code={discountCode} error={submitError} copied={copied} onCopy={() => { if (discountCode) { navigator.clipboard.writeText(discountCode).catch(() => {}); setCopied(true) } }} />}
 
-            {screen === 'q1' && <Q1Screen answers={answers} opts={orders.q1} onNext={a => go('q2', a)} />}
-            {screen === 'q2' && <Q2Screen answers={answers} onNext={a => go('q3', a)} />}
-            {screen === 'q3' && <Q3Screen answers={answers} onNext={a => go('q4', a)} />}
-            {screen === 'q4' && <Q4Screen answers={answers} opts={orders.q4} onNext={a => go('q5', a)} />}
-            {screen === 'q5' && <Q5Screen answers={answers} opts={orders.q5} onNext={a => go('q6', a)} />}
-            {screen === 'q6' && <Q6Screen answers={answers} opts={orders.q6} onNext={a => go('q7', a)} />}
-            {screen === 'q7' && <Q7Screen answers={answers} onNext={a => go('q8', a)} onSkip={() => go('q8', answers)} />}
-            {screen === 'q8' && <Q8Screen answers={answers} opts={orders.q8} onSubmit={a => submit(a)} onSkip={() => submit(answers)} />}
+            {screen === 'q1'      && <Q1Screen      answers={answers} opts={orders.q1}      onNext={a => go('q_brand', a)} />}
+            {screen === 'q_brand' && <QBrandScreen  answers={answers} opts={orders.q_brand} onNext={a => go('q2', a)} />}
+            {screen === 'q2'      && <Q2Screen      answers={answers}                        onNext={a => go('q3', a)} />}
+            {screen === 'q3'      && <Q3Screen      answers={answers}                        onNext={a => go('q4', a)} />}
+            {screen === 'q4'      && <Q4Screen      answers={answers} opts={orders.q4}      onNext={a => go('q5', a)} />}
+            {screen === 'q5'      && <Q5Screen      answers={answers} opts={orders.q5}      onNext={a => go('q6', a)} />}
+            {screen === 'q6'      && <Q6Screen      answers={answers} opts={orders.q6}      onNext={a => go('q7', a)} />}
+            {screen === 'q7'      && <Q7Screen      answers={answers}                        onNext={a => go('q8', a)} onSkip={() => go('q8', answers)} />}
+            {screen === 'q8'      && <Q8Screen      answers={answers} opts={orders.q8}      onSubmit={a => submit(a)} onSkip={() => submit(answers)} />}
           </div>
         </div>
 
-        {/* Right: sticky image panel */}
         <div className="quiz-img-panel" style={{ width:'42%', flexShrink:0, position:'sticky', top:0, height:'100vh', overflow:'hidden' }}>
           <Image
             src="/assets/Vanilla Hour in the WAER Box.png"
@@ -298,7 +307,7 @@ function IntroScreen({ onStart }: { onStart: () => void }) {
       <Image src="/assets/WAER_Wordmark_Black.png" alt="WAER" width={100} height={32} style={{ objectFit:'contain', height:32, width:'auto', marginBottom:48 }} />
       <h1 style={s.heading}>Tell us what happened.</h1>
       <p style={{ ...s.body, maxWidth:420, marginBottom:40 }}>
-        You took the WAER fragrance quiz but did not buy. We want to know why. 8 quick questions, about 2 minutes. As a thank you, you will get a £10 code at the end.
+        You took the WAER fragrance quiz but did not buy. We want to know why. 9 quick questions, about 2 minutes. As a thank you, you will get a £10 code at the end.
       </p>
       <button style={s.btnPrimary} onClick={onStart}>Start</button>
     </div>
@@ -360,10 +369,19 @@ function Q1Screen({ answers, opts, onNext }: { answers: Answers; opts: Opt[]; on
   )
 }
 
+function QBrandScreen({ answers, opts, onNext }: { answers: Answers; opts: Opt[]; onNext: (a: Answers) => void }) {
+  const [sel, setSel] = useState(answers.q_brand || '')
+  return (
+    <QWrap section="The brand" heading="Which of these best describes what you think WAER offers?" sub="Pick one.">
+      <SingleSelect opts={opts} selected={sel} onSelect={setSel} />
+      <NavRow onNext={() => sel ? onNext({ ...answers, q_brand: sel }) : undefined} disabled={!sel} />
+    </QWrap>
+  )
+}
+
 function Q2Screen({ answers, onNext }: { answers: Answers; onNext: (a: Answers) => void }) {
-  const completed = answers.q2_rating
-  const [sel, setSel]   = useState<number | undefined>(completed)
-  const [why, setWhy]   = useState(answers.q2_text || '')
+  const [sel, setSel] = useState<number | undefined>(answers.q2_rating)
+  const [why, setWhy] = useState(answers.q2_text || '')
   return (
     <QWrap section="The quiz" heading="Did you complete the quiz?">
       <div style={{ display:'flex', flexDirection:'column', gap:8, marginBottom:24 }}>
@@ -437,19 +455,12 @@ function Q5Screen({ answers, opts, onNext }: { answers: Answers; opts: Opt[]; on
   const [other, setOther]   = useState(answers.q5_other || '')
 
   function handleTap(k: string) {
-    if (ranked.includes(k)) {
-      setRanked(ranked.filter(x => x !== k))
-    } else {
-      setRanked([...ranked, k])
-    }
+    if (ranked.includes(k)) setRanked(ranked.filter(x => x !== k))
+    else setRanked([...ranked, k])
   }
 
   return (
-    <QWrap
-      section="Not bought yet"
-      heading="What stopped you buying?"
-      sub="Tap in order of biggest barrier first. Select all that apply."
-    >
+    <QWrap section="Not bought yet" heading="What stopped you buying?" sub="Tap in order of biggest barrier first. Select all that apply.">
       <div style={{ display:'flex', flexDirection:'column', gap:8, marginBottom:12 }}>
         {opts.map(opt => {
           const rankIdx = ranked.indexOf(opt.k)
@@ -460,14 +471,7 @@ function Q5Screen({ answers, opts, onNext }: { answers: Answers; opts: Opt[]; on
                 style={{ ...s.optBtn, ...(isRanked ? s.optBtnSel : {}) }}
                 onClick={() => handleTap(opt.k)}
               >
-                <span style={{
-                  ...s.dot,
-                  borderRadius: 3,
-                  ...(isRanked ? s.dotSel : {}),
-                  fontSize: 11,
-                  fontFamily: 'var(--font-display)',
-                  fontWeight: 700,
-                }}>
+                <span style={{ ...s.dot, borderRadius:3, ...(isRanked ? s.dotSel : {}), fontSize:11, fontFamily:'var(--font-display)', fontWeight:700 }}>
                   {isRanked ? rankIdx + 1 : ''}
                 </span>
                 {opt.label}
