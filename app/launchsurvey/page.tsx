@@ -154,6 +154,7 @@ export default function LaunchSurvey() {
   const [orders, setOrders] = useState<Orders | null>(null)
   const [isBuyer, setIsBuyer] = useState<boolean | null>(null)
   const [copied, setCopied] = useState(false)
+  const historyRef = useRef<Screen[]>([])
 
   const respondentIdRef = useRef<string>('')
   const startedAtRef    = useRef<number>(0)
@@ -255,14 +256,19 @@ export default function LaunchSurvey() {
       case 'q5_yes':  return 'q6d_yes'
       case 'q6d_yes': return 'q8'
       case 'q8':      return 'q9'
-      case 'q9':      return 'q10'
-      case 'q10':     return 'thanks'
+      case 'q9':      return 'thanks'
       default:        return 'thanks'
     }
   }
 
+  function goBack() {
+    const prev = historyRef.current.pop()
+    if (prev) { setScreen(prev); window.scrollTo(0, 0) }
+  }
+
   function go(to: Screen, updatedAnswers?: Answers, partial = true) {
     const merged = updatedAnswers ? updatedAnswers : answers
+    historyRef.current.push(screen)
     setAnswers(merged)
     setScreen(to)
     window.scrollTo(0, 0)
@@ -318,7 +324,15 @@ export default function LaunchSurvey() {
           <div style={{ maxWidth:540, width:'100%', padding:'0 clamp(20px,5vw,56px)' }}>
             {screen !== 'intro' && screen !== 'thanks' && screen !== 'done' && (
               <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'20px 0 0' }}>
-                <Image src="/assets/WAER_Wordmark_Black.png" alt="WAER" width={80} height={28} style={{ objectFit:'contain', height:28, width:'auto' }} />
+                <div style={{ display:'flex', alignItems:'center', gap:16 }}>
+                  {historyRef.current.length > 0 && (
+                    <button onClick={goBack} style={{ background:'none', border:'none', padding:0, cursor:'pointer', color:'var(--color-text-40)', display:'flex', alignItems:'center', gap:6, fontFamily:'var(--font-display)', fontSize:11, letterSpacing:'0.08em', textTransform:'uppercase' }}>
+                      <svg width="14" height="10" viewBox="0 0 14 10" fill="none"><path d="M5 1L1 5L5 9M1 5H13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                      Back
+                    </button>
+                  )}
+                  <Image src="/assets/WAER_Wordmark_Black.png" alt="WAER" width={80} height={28} style={{ objectFit:'contain', height:28, width:'auto' }} />
+                </div>
                 <span style={{ fontFamily:'var(--font-display)', fontSize:11, letterSpacing:'0.1em', textTransform:'uppercase', color:'var(--color-text-40)' }}>{STEP_LABEL[screen] || ''}</span>
               </div>
             )}
@@ -339,8 +353,7 @@ export default function LaunchSurvey() {
             {screen === 'q5_yes'   && <Q5yes  answers={answers} onNext={a => advance(a)} onSkip={skip} />}
             {screen === 'q6d_yes'  && <Q6dyes  answers={answers} onNext={a => advance(a)} onSkip={skip} />}
             {screen === 'q8'       && <Q8  answers={answers} opts={orders.q8} onNext={a => advance(a)} onSkip={skip} />}
-            {screen === 'q9'       && <Q9  answers={answers} onNext={a => advance(a)} onSkip={skip} />}
-            {screen === 'q10'      && <Q10 answers={answers} onNext={a => { go('thanks', a, false) }} onSkip={() => go('thanks', answers, false)} />}
+            {screen === 'q9'       && <Q9  answers={answers} onNext={a => { go('thanks', a, false) }} onSkip={() => go('thanks', answers, false)} />}
           </div>
         </div>
 
@@ -390,8 +403,8 @@ function ThanksScreen({ copied, onCopy }: { copied: boolean; onCopy: () => void 
       <div style={{ width:52, height:52, border:'2px solid var(--accent)', borderRadius:'50%', display:'flex', alignItems:'center', justifyContent:'center', color:'var(--accent)', marginBottom:28 }}>
         <svg width="22" height="16" viewBox="0 0 22 16" fill="none"><path d="M2 8L8 14L20 2" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
       </div>
-      <h2 style={{ ...s.heading, marginBottom:8 }}>Thank you, this genuinely helps.</h2>
-      <p style={{ ...s.body, marginBottom:28 }}>Here's a little something from us:</p>
+      <h2 style={{ ...s.heading, marginBottom:8 }}>Thank you for taking the time to share your thoughts about WAER.</h2>
+      <p style={{ ...s.body, marginBottom:28 }}>Here's a little thank you from us - 20% off your next order.</p>
       <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:16, padding:'18px 20px', border:'1px solid rgba(0,0,0,0.15)', borderRadius:4, background:'rgba(0,0,0,0.04)', width:'100%', maxWidth:380 }}>
         <span style={{ fontFamily:'var(--font-display)', fontSize:20, fontWeight:700, letterSpacing:'0.18em', textTransform:'uppercase' }}>{VOUCHER_CODE}</span>
         <button style={s.btnCopy} onClick={onCopy}>{copied ? 'Copied' : 'Copy'}</button>
@@ -405,7 +418,7 @@ function ThanksScreen({ copied, onCopy }: { copied: boolean; onCopy: () => void 
 function Q1({ answers, onNext, onSkip }: { answers: Answers; onNext: (a: Answers) => void; onSkip: () => void }) {
   const [val, setVal] = useState(answers.q1 || '')
   return (
-    <QWrap section="About you" heading="What first made you look at WAER?" sub="Take your time. A few words is fine.">
+    <QWrap section="About you" heading="Where did you hear about WAER?" sub="Take your time. A few words is fine.">
       <textarea style={s.textarea} placeholder="Type anything..." value={val} onChange={e => setVal(e.target.value)} />
       <NavRow onNext={() => onNext({ ...answers, q1: val })} onSkip={onSkip} />
     </QWrap>
