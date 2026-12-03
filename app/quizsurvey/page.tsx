@@ -157,7 +157,7 @@ export default function QuizSurvey() {
       let id = localStorage.getItem('waer_quiz_survey_rid')
       if (!id) { id = genId(); localStorage.setItem('waer_quiz_survey_rid', id) }
       respondentRef.current = id
-      if (localStorage.getItem('waer_quiz_survey_done')) setScreen('done')
+      if (localStorage.getItem('waer_quiz_survey_done') === 'submitted') setScreen('done')
     } catch {
       respondentRef.current = genId()
     }
@@ -220,7 +220,7 @@ export default function QuizSurvey() {
       })
       const data = await res.json()
       if (data.code) setDiscountCode(data.code)
-      try { localStorage.setItem('waer_quiz_survey_done', '1') } catch {}
+      try { localStorage.setItem('waer_quiz_survey_done', 'submitted') } catch {}
       setScreen('thanks')
       window.scrollTo(0, 0)
     } catch {
@@ -240,7 +240,7 @@ export default function QuizSurvey() {
       `}</style>
       <div style={{ minHeight:'100vh', display:'flex', background:'var(--color-bg)', color:'var(--color-text)' }}>
         {/* Left: survey */}
-        <div style={{ flex:1, minWidth:0, display:'flex', flexDirection:'column' }}>
+        <div style={{ flex:1, minWidth:0, display:'flex', flexDirection:'column', justifyContent: screen === 'thanks' || screen === 'done' || screen === 'submitting' || screen === 'intro' ? 'center' : 'flex-start' }}>
           {screen !== 'intro' && screen !== 'thanks' && screen !== 'done' && screen !== 'submitting' && (
             <div style={{ height:2, background:'rgba(0,0,0,0.08)', position:'sticky', top:0, zIndex:20 }}>
               <div style={{ height:'100%', background:'var(--accent)', width:`${PROGRESS[screen]}%`, transition:'width 0.35s ease' }} />
