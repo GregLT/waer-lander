@@ -168,7 +168,7 @@ export default async function AdminPage({
   const { data, error } = await supabase
     .from('quiz_survey_responses')
     .select(
-      'id,email,quiz_result,completed,q1,q2_rating,q3_rating,q3_why,q4,q5,q6,q7,q8,started_at,completed_at'
+      'id,email,quiz_result,completed,q1,q2_rating,q2_text,q3_rating,q3_why_other,q4,q4_other,q5,q6,q7,q8,started_at,completed_at'
     )
     .order('id', { ascending: false })
 
@@ -211,7 +211,7 @@ export default async function AdminPage({
       </section>
 
       <section style={sectionStyle}>
-        <h2 style={h2Style}>Q2 - How easy was the quiz to use? (1-5)</h2>
+        <h2 style={h2Style}>Q2 - Did they complete the quiz? (1 = yes, 0 = no)</h2>
         <BarChart counts={countValues(completed, 'q2_rating')} total={completedCount} />
       </section>
 
@@ -228,7 +228,7 @@ export default async function AdminPage({
       </section>
 
       <section style={sectionStyle}>
-        <h2 style={h2Style}>Q5 - What would have helped you decide?</h2>
+        <h2 style={h2Style}>Q5 - What stopped you buying? (ranked: index 0 = biggest barrier)</h2>
         <BarChart counts={countValues(completed, 'q5')} total={completedCount} />
         <h3 style={{ marginTop: 24, fontSize: 14, fontWeight: 600 }}>By quiz result type</h3>
         <CrossTab byResult={q5CrossTab} field="Option" />

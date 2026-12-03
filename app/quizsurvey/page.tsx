@@ -15,15 +15,6 @@ const Q1_OPTS: Opt[] = [
   { k: 'other',    label: 'Other', hasText: true, fixed: true },
 ]
 
-const Q3B_OPTS: Opt[] = [
-  { k: 'style',     label: 'Scents not my style' },
-  { k: 'generic',   label: 'Felt generic' },
-  { k: 'no_why',    label: 'No explanation of why' },
-  { k: 'notes',     label: 'Included notes I dislike' },
-  { k: 'mismatch',  label: 'Did not reflect my answers' },
-  { k: 'other',     label: 'Other', hasText: true, fixed: true },
-]
-
 const Q4_OPTS: Opt[] = [
   { k: 'left',       label: 'Left straight away' },
   { k: 'browsed',    label: 'Browsed the site' },
@@ -31,6 +22,7 @@ const Q4_OPTS: Opt[] = [
   { k: 'compared',   label: 'Compared other brands' },
   { k: 'shared',     label: 'Shared with someone' },
   { k: 'bought_else',label: 'Bought elsewhere' },
+  { k: 'other',      label: 'Other', hasText: true, fixed: true },
 ]
 
 const Q5_OPTS: Opt[] = [
@@ -89,20 +81,19 @@ function getDevice() {
 
 // ─── TYPES ───────────────────────────────────────────────────────────────────
 type Screen =
-  | 'intro' | 'q1' | 'q2' | 'q3' | 'q3b' | 'q4' | 'q5' | 'q6' | 'q7' | 'q8'
+  | 'intro' | 'q1' | 'q2' | 'q3' | 'q4' | 'q5' | 'q6' | 'q7' | 'q8'
   | 'submitting' | 'thanks' | 'done'
 
 interface Answers {
   q1?: string
   q1_other?: string
-  q2_rating?: number
-  q2_text?: string
+  q2_rating?: number    // 1 = completed quiz, 0 = did not complete
+  q2_text?: string      // why they did not complete (if q2_rating = 0)
   q3_rating?: number
-  q3_why?: string[]
-  q3_why_other?: string
-  q3_why_order?: string[]
+  q3_why_other?: string // open text: why they gave that score
   q4?: string
-  q5?: string[]
+  q4_other?: string
+  q5?: string[]         // ranked list: index 0 = biggest barrier
   q5_other?: string
   q5_order?: string[]
   q6?: string
@@ -112,16 +103,17 @@ interface Answers {
   q8_order?: string[]
 }
 
-interface Orders { q1: Opt[]; q3b: Opt[]; q4: Opt[]; q5: Opt[]; q6: Opt[]; q8: Opt[] }
+interface Orders { q1: Opt[]; q4: Opt[]; q5: Opt[]; q6: Opt[]; q8: Opt[] }
 
 const PROGRESS: Record<Screen, number> = {
-  intro: 0, q1: 11, q2: 22, q3: 33, q3b: 42, q4: 50,
-  q5: 61, q6: 72, q7: 83, q8: 92, submitting: 97, thanks: 100, done: 100,
+  intro: 0, q1: 12, q2: 24, q3: 36, q4: 48,
+  q5: 60, q6: 72, q7: 84, q8: 94, submitting: 97, thanks: 100, done: 100,
 }
 
-const STEP_LABEL: Partial<Record<Screen, string>> = {
-  q1:'Q1', q2:'Q2', q3:'Q3', q3b:'Q3', q4:'Q4', q5:'Q5', q6:'Q6', q7:'Q7', q8:'Q8',
+const STEP_NUM: Partial<Record<Screen, number>> = {
+  q1: 1, q2: 2, q3: 3, q4: 4, q5: 5, q6: 6, q7: 7, q8: 8,
 }
+const TOTAL_QUESTIONS = 8
 
 // ─── PARTIAL SAVE ─────────────────────────────────────────────────────────────
 async function partialSave(payload: Record<string, unknown>) {
@@ -163,12 +155,11 @@ export default function QuizSurvey() {
     }
 
     setOrders({
-      q1:  randomize(Q1_OPTS),
-      q3b: randomize(Q3B_OPTS),
-      q4:  randomize(Q4_OPTS),
-      q5:  randomize(Q5_OPTS),
-      q6:  randomize(Q6_OPTS),
-      q8:  randomize(Q8_OPTS),
+      q1: randomize(Q1_OPTS),
+      q4: randomize(Q4_OPTS),
+      q5: randomize(Q5_OPTS),
+      q6: randomize(Q6_OPTS),
+      q8: randomize(Q8_OPTS),
     })
   }, [])
 
@@ -185,9 +176,8 @@ export default function QuizSurvey() {
         completed_at: new Date().toISOString(),
         time_taken_s: Math.round((Date.now() - (startedAtRef.current || Date.now())) / 1000),
       } : {}),
-      q3_why_order: orders?.q3b.map(o => o.k),
-      q5_order:     orders?.q5.map(o => o.k),
-      q8_order:     orders?.q8.map(o => o.k),
+      q5_order: orders?.q5.map(o => o.k),
+      q8_order: orders?.q8.map(o => o.k),
       ...merged,
     }
   }
@@ -232,6 +222,9 @@ export default function QuizSurvey() {
 
   if (!orders) return <div style={{ minHeight:'100vh', background:'var(--color-bg)' }} />
 
+  const stepNum = STEP_NUM[screen]
+  const questionsLeft = stepNum !== undefined ? TOTAL_QUESTIONS - stepNum : null
+
   return (
     <>
       <style>{`
@@ -258,7 +251,11 @@ export default function QuizSurvey() {
                   )}
                   <Image src="/assets/WAER_Wordmark_Black.png" alt="WAER" width={80} height={28} style={{ objectFit:'contain', height:28, width:'auto' }} />
                 </div>
-                <span style={{ fontFamily:'var(--font-display)', fontSize:11, letterSpacing:'0.1em', textTransform:'uppercase', color:'var(--color-text-40)' }}>{STEP_LABEL[screen] || ''}</span>
+                <span style={{ fontFamily:'var(--font-display)', fontSize:11, letterSpacing:'0.1em', textTransform:'uppercase', color:'var(--color-text-40)' }}>
+                  {questionsLeft !== null && questionsLeft > 0
+                    ? `${questionsLeft} left`
+                    : questionsLeft === 0 ? 'Last question' : ''}
+                </span>
               </div>
             )}
 
@@ -267,36 +264,14 @@ export default function QuizSurvey() {
             {screen === 'submitting' && <SubmittingScreen />}
             {screen === 'thanks'     && <ThanksScreen code={discountCode} error={submitError} copied={copied} onCopy={() => { if (discountCode) { navigator.clipboard.writeText(discountCode).catch(() => {}); setCopied(true) } }} />}
 
-            {screen === 'q1' && (
-              <Q1Screen answers={answers} opts={orders.q1} onNext={a => go('q2', a)} />
-            )}
-            {screen === 'q2' && (
-              <Q2Screen answers={answers} onNext={a => go('q3', a)} />
-            )}
-            {screen === 'q3' && (
-              <Q3Screen answers={answers} onNext={a => {
-                const next = (a.q3_rating ?? 5) <= 3 ? 'q3b' : 'q4'
-                go(next, a)
-              }} />
-            )}
-            {screen === 'q3b' && (
-              <Q3bScreen answers={answers} opts={orders.q3b} onNext={a => go('q4', a)} />
-            )}
-            {screen === 'q4' && (
-              <Q4Screen answers={answers} opts={orders.q4} onNext={a => go('q5', a)} />
-            )}
-            {screen === 'q5' && (
-              <Q5Screen answers={answers} opts={orders.q5} onNext={a => go('q6', a)} />
-            )}
-            {screen === 'q6' && (
-              <Q6Screen answers={answers} opts={orders.q6} onNext={a => go('q7', a)} />
-            )}
-            {screen === 'q7' && (
-              <Q7Screen answers={answers} onNext={a => go('q8', a)} onSkip={() => go('q8', answers)} />
-            )}
-            {screen === 'q8' && (
-              <Q8Screen answers={answers} opts={orders.q8} onSubmit={a => submit(a)} onSkip={() => submit(answers)} />
-            )}
+            {screen === 'q1' && <Q1Screen answers={answers} opts={orders.q1} onNext={a => go('q2', a)} />}
+            {screen === 'q2' && <Q2Screen answers={answers} onNext={a => go('q3', a)} />}
+            {screen === 'q3' && <Q3Screen answers={answers} onNext={a => go('q4', a)} />}
+            {screen === 'q4' && <Q4Screen answers={answers} opts={orders.q4} onNext={a => go('q5', a)} />}
+            {screen === 'q5' && <Q5Screen answers={answers} opts={orders.q5} onNext={a => go('q6', a)} />}
+            {screen === 'q6' && <Q6Screen answers={answers} opts={orders.q6} onNext={a => go('q7', a)} />}
+            {screen === 'q7' && <Q7Screen answers={answers} onNext={a => go('q8', a)} onSkip={() => go('q8', answers)} />}
+            {screen === 'q8' && <Q8Screen answers={answers} opts={orders.q8} onSubmit={a => submit(a)} onSkip={() => submit(answers)} />}
           </div>
         </div>
 
@@ -358,7 +333,7 @@ function ThanksScreen({ code, error, copied, onCopy }: { code: string | null; er
       </div>
       <h2 style={{ ...s.heading, marginBottom:8 }}>Thank you.</h2>
       <p style={{ ...s.body, marginBottom:28, maxWidth:380 }}>
-        Your answers will help us make the quiz and results a lot better. Here is your £10 off code, no minimum spend.
+        Your answers will help us make the quiz and results a lot better. Here is your £10 off code, redeemable at waer.co, no minimum spend.
       </p>
       {code ? (
         <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:16, padding:'18px 20px', border:'1px solid rgba(0,0,0,0.15)', borderRadius:4, background:'rgba(0,0,0,0.04)', width:'100%', maxWidth:380 }}>
@@ -386,110 +361,128 @@ function Q1Screen({ answers, opts, onNext }: { answers: Answers; opts: Opt[]; on
 }
 
 function Q2Screen({ answers, onNext }: { answers: Answers; onNext: (a: Answers) => void }) {
-  const [rating, setRating] = useState<number | undefined>(answers.q2_rating)
-  const [text, setText]     = useState(answers.q2_text || '')
+  const completed = answers.q2_rating
+  const [sel, setSel]   = useState<number | undefined>(completed)
+  const [why, setWhy]   = useState(answers.q2_text || '')
   return (
-    <QWrap section="The quiz" heading="How easy was the quiz to complete?" sub="1 = very hard, 5 = very easy.">
-      <StarRating value={rating} onChange={setRating} />
-      <p style={{ ...s.body, marginBottom:8, marginTop:8 }}>Which question felt confusing or pointless? (Optional)</p>
-      <textarea style={{ ...s.textarea, minHeight:80 }} placeholder="Leave blank to skip..." value={text} onChange={e => setText(e.target.value)} />
-      <NavRow onNext={() => rating ? onNext({ ...answers, q2_rating: rating, q2_text: text || undefined }) : undefined} disabled={rating === undefined} />
+    <QWrap section="The quiz" heading="Did you complete the quiz?">
+      <div style={{ display:'flex', flexDirection:'column', gap:8, marginBottom:24 }}>
+        {[{ v: 1, label: 'Yes, I finished it' }, { v: 0, label: 'No, I stopped early' }].map(opt => (
+          <button
+            key={opt.v}
+            style={{ ...s.optBtn, ...(sel === opt.v ? s.optBtnSel : {}) }}
+            onClick={() => setSel(opt.v)}
+          >
+            <span style={{ ...s.dot, ...(sel === opt.v ? s.dotSel : {}) }}>
+              {sel === opt.v && <span style={{ width:6, height:6, borderRadius:'50%', background:'white' }} />}
+            </span>
+            {opt.label}
+          </button>
+        ))}
+      </div>
+      {sel === 0 && (
+        <>
+          <p style={{ ...s.body, marginBottom:8 }}>What stopped you? (Optional)</p>
+          <textarea
+            style={{ ...s.textarea, minHeight:80 }}
+            placeholder="Leave blank to skip..."
+            value={why}
+            onChange={e => setWhy(e.target.value)}
+          />
+        </>
+      )}
+      <NavRow
+        onNext={() => sel !== undefined ? onNext({ ...answers, q2_rating: sel, q2_text: (sel === 0 && why) ? why : undefined }) : undefined}
+        disabled={sel === undefined}
+      />
     </QWrap>
   )
 }
 
 function Q3Screen({ answers, onNext }: { answers: Answers; onNext: (a: Answers) => void }) {
   const [rating, setRating] = useState<number | undefined>(answers.q3_rating)
+  const [text, setText]     = useState(answers.q3_why_other || '')
   return (
     <QWrap section="Your results" heading="How well did your results match what you expected?" sub="1 = not at all, 5 = exactly right.">
-      <StarRating value={rating} onChange={setRating} />
-      <NavRow onNext={() => rating ? onNext({ ...answers, q3_rating: rating }) : undefined} disabled={rating === undefined} />
-    </QWrap>
-  )
-}
-
-function Q3bScreen({ answers, opts, onNext }: { answers: Answers; opts: Opt[]; onNext: (a: Answers) => void }) {
-  const [sel, setSel]     = useState<string[]>(answers.q3_why || [])
-  const [other, setOther] = useState(answers.q3_why_other || '')
-  const MAX = 3
-  function toggle(k: string) {
-    if (sel.includes(k)) { setSel(sel.filter(x => x !== k)); return }
-    if (sel.length < MAX) setSel([...sel, k])
-  }
-  return (
-    <QWrap section="Your results" heading="What was off about them?" sub={`Pick up to ${MAX}.`}>
-      <div style={{ display:'flex', flexDirection:'column', gap:8, marginBottom:28 }}>
-        {opts.map(opt => {
-          const active = sel.includes(opt.k)
-          const locked = !active && sel.length >= MAX
-          return (
-            <div key={opt.k}>
-              <button
-                style={{ ...s.optBtn, ...(active ? s.optBtnSel : {}), opacity: locked ? 0.4 : 1 }}
-                onClick={() => toggle(opt.k)}
-                disabled={locked}
-              >
-                <span style={{ ...s.dot, borderRadius:3, ...(active ? s.dotSel : {}) }}>
-                  {active && <svg width="9" height="7" viewBox="0 0 9 7" fill="none"><path d="M1 3.5L3.5 6L8 1" stroke="white" strokeWidth="1.5" strokeLinecap="round"/></svg>}
-                </span>
-                {opt.label}
-              </button>
-              {opt.hasText && active && (
-                <input style={{ ...s.input, marginTop:6 }} type="text" placeholder="Please specify..." value={other} onChange={e => setOther(e.target.value)} onClick={e => e.stopPropagation()} />
-              )}
-            </div>
-          )
-        })}
-      </div>
-      <NavRow onNext={() => sel.length ? onNext({ ...answers, q3_why: sel, q3_why_other: other || undefined, q3_why_order: opts.map(o => o.k) }) : undefined} disabled={!sel.length} />
+      <ScaleRating value={rating} onChange={setRating} labels={['Not at all', 'Not very well', 'Ok', 'Pretty well', 'Exactly right']} />
+      {rating !== undefined && (
+        <>
+          <p style={{ ...s.body, marginBottom:8 }}>What made you give that score? (Optional)</p>
+          <textarea
+            style={{ ...s.textarea, minHeight:80 }}
+            placeholder="Leave blank to skip..."
+            value={text}
+            onChange={e => setText(e.target.value)}
+          />
+        </>
+      )}
+      <NavRow onNext={() => rating !== undefined ? onNext({ ...answers, q3_rating: rating, q3_why_other: text || undefined }) : undefined} disabled={rating === undefined} />
     </QWrap>
   )
 }
 
 function Q4Screen({ answers, opts, onNext }: { answers: Answers; opts: Opt[]; onNext: (a: Answers) => void }) {
-  const [sel, setSel] = useState(answers.q4 || '')
+  const [sel, setSel]     = useState(answers.q4 || '')
+  const [other, setOther] = useState(answers.q4_other || '')
   return (
     <QWrap section="Your results" heading="What did you do after seeing your results?" sub="Pick one.">
-      <SingleSelect opts={opts} selected={sel} onSelect={setSel} />
-      <NavRow onNext={() => sel ? onNext({ ...answers, q4: sel }) : undefined} disabled={!sel} />
+      <SingleSelect opts={opts} selected={sel} otherVal={other} onSelect={setSel} onOther={setOther} />
+      <NavRow onNext={() => sel ? onNext({ ...answers, q4: sel, q4_other: (sel === 'other' && other) ? other : undefined }) : undefined} disabled={!sel} />
     </QWrap>
   )
 }
 
 function Q5Screen({ answers, opts, onNext }: { answers: Answers; opts: Opt[]; onNext: (a: Answers) => void }) {
-  const [sel, setSel]     = useState<string[]>(answers.q5 || [])
-  const [other, setOther] = useState(answers.q5_other || '')
-  const MAX = 2
-  function toggle(k: string) {
-    if (sel.includes(k)) { setSel(sel.filter(x => x !== k)); return }
-    if (sel.length < MAX) setSel([...sel, k])
+  const [ranked, setRanked] = useState<string[]>(answers.q5 || [])
+  const [other, setOther]   = useState(answers.q5_other || '')
+
+  function handleTap(k: string) {
+    if (ranked.includes(k)) {
+      setRanked(ranked.filter(x => x !== k))
+    } else {
+      setRanked([...ranked, k])
+    }
   }
+
   return (
-    <QWrap section="Not bought yet" heading="What stopped you buying?" sub={`Pick up to ${MAX}.`}>
-      <div style={{ display:'flex', flexDirection:'column', gap:8, marginBottom:28 }}>
+    <QWrap
+      section="Not bought yet"
+      heading="What stopped you buying?"
+      sub="Tap in order of biggest barrier first. Select all that apply."
+    >
+      <div style={{ display:'flex', flexDirection:'column', gap:8, marginBottom:12 }}>
         {opts.map(opt => {
-          const active = sel.includes(opt.k)
-          const locked = !active && sel.length >= MAX
+          const rankIdx = ranked.indexOf(opt.k)
+          const isRanked = rankIdx !== -1
           return (
             <div key={opt.k}>
               <button
-                style={{ ...s.optBtn, ...(active ? s.optBtnSel : {}), opacity: locked ? 0.4 : 1 }}
-                onClick={() => toggle(opt.k)}
-                disabled={locked}
+                style={{ ...s.optBtn, ...(isRanked ? s.optBtnSel : {}) }}
+                onClick={() => handleTap(opt.k)}
               >
-                <span style={{ ...s.dot, borderRadius:3, ...(active ? s.dotSel : {}) }}>
-                  {active && <svg width="9" height="7" viewBox="0 0 9 7" fill="none"><path d="M1 3.5L3.5 6L8 1" stroke="white" strokeWidth="1.5" strokeLinecap="round"/></svg>}
+                <span style={{
+                  ...s.dot,
+                  borderRadius: 3,
+                  ...(isRanked ? s.dotSel : {}),
+                  fontSize: 11,
+                  fontFamily: 'var(--font-display)',
+                  fontWeight: 700,
+                }}>
+                  {isRanked ? rankIdx + 1 : ''}
                 </span>
                 {opt.label}
               </button>
-              {opt.hasText && active && (
+              {opt.hasText && isRanked && (
                 <input style={{ ...s.input, marginTop:6 }} type="text" placeholder="Please specify..." value={other} onChange={e => setOther(e.target.value)} onClick={e => e.stopPropagation()} />
               )}
             </div>
           )
         })}
       </div>
-      <NavRow onNext={() => sel.length ? onNext({ ...answers, q5: sel, q5_other: other || undefined, q5_order: opts.map(o => o.k) }) : undefined} disabled={!sel.length} />
+      {ranked.length > 0 && (
+        <p style={{ ...s.body, fontSize:12, marginBottom:20 }}>Tap a selected item to remove it.</p>
+      )}
+      <NavRow onNext={() => ranked.length ? onNext({ ...answers, q5: ranked, q5_other: other || undefined, q5_order: opts.map(o => o.k) }) : undefined} disabled={!ranked.length} />
     </QWrap>
   )
 }
@@ -562,8 +555,7 @@ function QWrap({ section, heading, sub, children }: { section: string; heading: 
   )
 }
 
-function StarRating({ value, onChange }: { value: number | undefined; onChange: (v: number) => void }) {
-  const labels = ['Very hard', 'Hard', 'Ok', 'Easy', 'Very easy']
+function ScaleRating({ value, onChange, labels }: { value: number | undefined; onChange: (v: number) => void; labels: string[] }) {
   return (
     <div style={{ marginBottom:28 }}>
       <div style={{ display:'flex', gap:8, marginBottom:8 }}>
@@ -589,9 +581,6 @@ function StarRating({ value, onChange }: { value: number | undefined; onChange: 
         <span>{labels[0]}</span>
         <span>{labels[4]}</span>
       </div>
-      {value !== undefined && (
-        <p style={{ ...s.body, marginTop:10, fontSize:13 }}>{labels[value - 1]}</p>
-      )}
     </div>
   )
 }
@@ -706,6 +695,7 @@ const s = {
   dotSel: {
     borderColor: 'var(--color-text)',
     background: 'var(--color-text)',
+    color: 'white',
   },
   btnPrimary: {
     padding: '14px 28px',
