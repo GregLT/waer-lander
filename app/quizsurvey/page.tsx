@@ -361,20 +361,35 @@ function ThanksScreen({ code, error, copied, onCopy }: { code: string | null; er
 function Q1Screen({ answers, opts, onNext }: { answers: Answers; opts: Opt[]; onNext: (a: Answers) => void }) {
   const [sel, setSel]     = useState(answers.q1 || '')
   const [other, setOther] = useState(answers.q1_other || '')
+  const selectedOpt = opts.find(o => o.k === sel)
+
+  function handleSelect(k: string) {
+    setSel(k)
+    const opt = opts.find(o => o.k === k)
+    if (!opt?.hasText) setTimeout(() => onNext({ ...answers, q1: k }), 150)
+  }
+
   return (
     <QWrap section="The quiz" heading="What was your main reason for taking the quiz?" sub="Pick one.">
-      <SingleSelect opts={opts} selected={sel} otherVal={other} onSelect={setSel} onOther={setOther} />
-      <NavRow onNext={() => sel ? onNext({ ...answers, q1: sel, q1_other: other || undefined }) : undefined} disabled={!sel} />
+      <SingleSelect opts={opts} selected={sel} otherVal={other} onSelect={handleSelect} onOther={setOther} />
+      {selectedOpt?.hasText && (
+        <NavRow onNext={() => onNext({ ...answers, q1: sel, q1_other: other || undefined })} />
+      )}
     </QWrap>
   )
 }
 
 function QBrandScreen({ answers, opts, onNext }: { answers: Answers; opts: Opt[]; onNext: (a: Answers) => void }) {
   const [sel, setSel] = useState(answers.q_brand || '')
+
+  function handleSelect(k: string) {
+    setSel(k)
+    setTimeout(() => onNext({ ...answers, q_brand: k }), 150)
+  }
+
   return (
     <QWrap section="The brand" heading="Which of these best describes what you think WAER offers?" sub="Pick one.">
-      <SingleSelect opts={opts} selected={sel} onSelect={setSel} />
-      <NavRow onNext={() => sel ? onNext({ ...answers, q_brand: sel }) : undefined} disabled={!sel} />
+      <SingleSelect opts={opts} selected={sel} onSelect={handleSelect} />
     </QWrap>
   )
 }
@@ -382,6 +397,12 @@ function QBrandScreen({ answers, opts, onNext }: { answers: Answers; opts: Opt[]
 function Q2Screen({ answers, onNext }: { answers: Answers; onNext: (a: Answers) => void }) {
   const [sel, setSel] = useState<number | undefined>(answers.q2_rating)
   const [why, setWhy] = useState(answers.q2_text || '')
+
+  function handleSelect(v: number) {
+    setSel(v)
+    if (v === 1) setTimeout(() => onNext({ ...answers, q2_rating: 1 }), 150)
+  }
+
   return (
     <QWrap section="The quiz" heading="Did you complete the quiz?">
       <div style={{ display:'flex', flexDirection:'column', gap:8, marginBottom:24 }}>
@@ -389,7 +410,7 @@ function Q2Screen({ answers, onNext }: { answers: Answers; onNext: (a: Answers) 
           <button
             key={opt.v}
             style={{ ...s.optBtn, ...(sel === opt.v ? s.optBtnSel : {}) }}
-            onClick={() => setSel(opt.v)}
+            onClick={() => handleSelect(opt.v)}
           >
             <span style={{ ...s.dot, ...(sel === opt.v ? s.dotSel : {}) }}>
               {sel === opt.v && <span style={{ width:6, height:6, borderRadius:'50%', background:'white' }} />}
@@ -407,12 +428,9 @@ function Q2Screen({ answers, onNext }: { answers: Answers; onNext: (a: Answers) 
             value={why}
             onChange={e => setWhy(e.target.value)}
           />
+          <NavRow onNext={() => onNext({ ...answers, q2_rating: 0, q2_text: why || undefined })} />
         </>
       )}
-      <NavRow
-        onNext={() => sel !== undefined ? onNext({ ...answers, q2_rating: sel, q2_text: (sel === 0 && why) ? why : undefined }) : undefined}
-        disabled={sel === undefined}
-      />
     </QWrap>
   )
 }
@@ -442,10 +460,20 @@ function Q3Screen({ answers, onNext }: { answers: Answers; onNext: (a: Answers) 
 function Q4Screen({ answers, opts, onNext }: { answers: Answers; opts: Opt[]; onNext: (a: Answers) => void }) {
   const [sel, setSel]     = useState(answers.q4 || '')
   const [other, setOther] = useState(answers.q4_other || '')
+  const selectedOpt = opts.find(o => o.k === sel)
+
+  function handleSelect(k: string) {
+    setSel(k)
+    const opt = opts.find(o => o.k === k)
+    if (!opt?.hasText) setTimeout(() => onNext({ ...answers, q4: k }), 150)
+  }
+
   return (
     <QWrap section="Your results" heading="What did you do after seeing your results?" sub="Pick one.">
-      <SingleSelect opts={opts} selected={sel} otherVal={other} onSelect={setSel} onOther={setOther} />
-      <NavRow onNext={() => sel ? onNext({ ...answers, q4: sel, q4_other: (sel === 'other' && other) ? other : undefined }) : undefined} disabled={!sel} />
+      <SingleSelect opts={opts} selected={sel} otherVal={other} onSelect={handleSelect} onOther={setOther} />
+      {selectedOpt?.hasText && (
+        <NavRow onNext={() => onNext({ ...answers, q4: sel, q4_other: other || undefined })} />
+      )}
     </QWrap>
   )
 }
@@ -493,10 +521,15 @@ function Q5Screen({ answers, opts, onNext }: { answers: Answers; opts: Opt[]; on
 
 function Q6Screen({ answers, opts, onNext }: { answers: Answers; opts: Opt[]; onNext: (a: Answers) => void }) {
   const [sel, setSel] = useState(answers.q6 || '')
+
+  function handleSelect(k: string) {
+    setSel(k)
+    setTimeout(() => onNext({ ...answers, q6: k }), 150)
+  }
+
   return (
     <QWrap section="Not bought yet" heading="What would most have made you buy?" sub="Pick one.">
-      <SingleSelect opts={opts} selected={sel} onSelect={setSel} />
-      <NavRow onNext={() => sel ? onNext({ ...answers, q6: sel }) : undefined} disabled={!sel} />
+      <SingleSelect opts={opts} selected={sel} onSelect={handleSelect} />
     </QWrap>
   )
 }
@@ -550,7 +583,7 @@ function Q8Screen({ answers, opts, onSubmit, onSkip }: { answers: Answers; opts:
 
 function QWrap({ section, heading, sub, children }: { section: string; heading: string; sub?: string; children: React.ReactNode }) {
   return (
-    <div style={{ paddingTop:32, paddingBottom:56 }}>
+    <div style={{ paddingTop:32, paddingBottom:'max(80px, calc(env(safe-area-inset-bottom, 0px) + 72px))' }}>
       <div style={{ fontFamily:'var(--font-display)', fontSize:11, fontWeight:500, letterSpacing:'0.14em', textTransform:'uppercase', color:'var(--accent)', marginBottom:10 }}>{section}</div>
       <h2 style={s.heading}>{heading}</h2>
       {sub && <p style={{ ...s.body, marginBottom:28 }}>{sub}</p>}
