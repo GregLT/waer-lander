@@ -4,11 +4,12 @@ import { getSupabase } from '@/lib/supabase'
 const DISCOUNT_CODE   = 'QUIZTHANKYOU10'
 const KLAVIYO_API_KEY = process.env.KLAVIYO_API_KEY || ''
 
-async function sendKlaviyoEvent(kx: string, quizResult: string, answers: Record<string, unknown>, code: string) {
+async function sendKlaviyoEvent(kx: string, quizResult: string, returnUrl: string, answers: Record<string, unknown>, code: string) {
   if (!KLAVIYO_API_KEY || !kx) return
 
   const properties: Record<string, unknown> = {
     quiz_result:          quizResult || undefined,
+    results_url:          returnUrl || undefined,
     q1_reason:            answers.q1,
     q1_reason_other:      answers.q1_other,
     q2_brand_perception:  answers.q_brand,
@@ -69,14 +70,14 @@ async function sendKlaviyoEvent(kx: string, quizResult: string, answers: Record<
 export async function POST(req: Request) {
   try {
     const body = await req.json()
-    const { respondent_id, completed, klaviyo_kx, quiz_result, ...rest } = body
+    const { respondent_id, completed, klaviyo_kx, quiz_result, return_url, ...rest } = body
 
     if (!respondent_id || typeof respondent_id !== 'string') {
       return NextResponse.json({ error: 'missing respondent_id' }, { status: 400 })
     }
 
     // Strip fields that have no DB column
-    const { klaviyo_kx: _kx2, ...dbRest } = { klaviyo_kx, ...rest }
+    const { klaviyo_kx: _kx2, return_url: _ru, ...dbRest } = { klaviyo_kx, return_url, ...rest }
 
     const supabase = getSupabase()
 
@@ -117,7 +118,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, code, error: error.message }, { status: 200 })
     }
 
-    await sendKlaviyoEvent(klaviyo_kx || '', quiz_result || '', rest, code)
+    await sendKlaviyoEvent(klaviyo_kx || '', quiz_result || '', return_url || '', rest, code)
 
     return NextResponse.json({ ok: true, code })
   } catch (e) {

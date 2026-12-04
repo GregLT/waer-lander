@@ -145,16 +145,18 @@ export default function QuizSurvey() {
   const [discountCode, setDiscountCode] = useState<string | null>(null)
   const [submitError, setSubmitError]   = useState(false)
   const [copied, setCopied]             = useState(false)
-  const historyRef    = useRef<Screen[]>([])
-  const respondentRef = useRef('')
-  const startedAtRef  = useRef(0)
-  const kxRef         = useRef('')   // Klaviyo _kx token from email link
-  const quizResultRef = useRef('')
+  const historyRef      = useRef<Screen[]>([])
+  const respondentRef   = useRef('')
+  const startedAtRef    = useRef(0)
+  const kxRef           = useRef('')   // Klaviyo _kx token from email link
+  const quizResultRef   = useRef('')
+  const returnUrlRef    = useRef('')   // results panel URL to send them back to
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     kxRef.current         = params.get('_kx') || ''
     quizResultRef.current = params.get('result') || ''
+    returnUrlRef.current  = params.get('return_url') || ''
 
     try {
       let id = localStorage.getItem('waer_quiz_survey_rid')
@@ -180,6 +182,7 @@ export default function QuizSurvey() {
       respondent_id: respondentRef.current,
       klaviyo_kx:    kxRef.current || undefined,
       quiz_result:   quizResultRef.current || undefined,
+      return_url:    returnUrlRef.current || undefined,
       started_at:    new Date(startedAtRef.current || Date.now()).toISOString(),
       device:        getDevice(),
       completed:     !partial,
@@ -271,7 +274,7 @@ export default function QuizSurvey() {
             {screen === 'intro'      && <IntroScreen onStart={() => { startedAtRef.current = Date.now(); setScreen('q1') }} />}
             {screen === 'done'       && <AlreadyDone />}
             {screen === 'submitting' && <SubmittingScreen />}
-            {screen === 'thanks'     && <ThanksScreen code={discountCode} error={submitError} copied={copied} onCopy={() => { if (discountCode) { navigator.clipboard.writeText(discountCode).catch(() => {}); setCopied(true) } }} />}
+            {screen === 'thanks'     && <ThanksScreen code={discountCode} returnUrl={returnUrlRef.current} error={submitError} copied={copied} onCopy={() => { if (discountCode) { navigator.clipboard.writeText(discountCode).catch(() => {}); setCopied(true) } }} />}
 
             {screen === 'q1'      && <Q1Screen      answers={answers} opts={orders.q1}      onNext={a => go('q_brand', a)} />}
             {screen === 'q_brand' && <QBrandScreen  answers={answers} opts={orders.q_brand} onNext={a => go('q2', a)} />}
@@ -334,7 +337,7 @@ function SubmittingScreen() {
   )
 }
 
-function ThanksScreen({ code, copied, onCopy }: { code: string | null; error: boolean; copied: boolean; onCopy: () => void }) {
+function ThanksScreen({ code, returnUrl, copied, onCopy }: { code: string | null; returnUrl?: string; error: boolean; copied: boolean; onCopy: () => void }) {
   return (
     <div style={{ paddingTop:72, paddingBottom:80, display:'flex', flexDirection:'column', alignItems:'center', textAlign:'center' }}>
       <div style={{ width:52, height:52, border:'2px solid var(--accent)', borderRadius:'50%', display:'flex', alignItems:'center', justifyContent:'center', color:'var(--accent)', marginBottom:28 }}>
@@ -351,15 +354,22 @@ function ThanksScreen({ code, copied, onCopy }: { code: string | null; error: bo
         </div>
       )}
       <a
-        href="https://waer.co"
+        href={returnUrl || 'https://waer.co'}
         target="_blank"
         rel="noreferrer"
         style={{ ...s.btnPrimary, display:'inline-block', textDecoration:'none', marginBottom:32 }}
       >
-        Shop at waer.co
+        {returnUrl ? 'Back to your results' : 'Shop at waer.co'}
       </a>
+      {returnUrl && (
+        <a href="https://waer.co" target="_blank" rel="noreferrer" style={{ ...s.body, fontSize:13, color:'var(--color-text-40)', marginBottom:16 }}>
+          Or shop at waer.co
+        </a>
+      )}
       <p style={{ ...s.body, maxWidth:340, fontSize:13 }}>
-        Your quiz results are in the email we sent you. Head back there to see your recommended fragrances and apply your code.
+        {returnUrl
+          ? 'Apply your code at checkout when you find your fragrance.'
+          : 'Your quiz results are in the email we sent you. Head back there to see your recommended fragrances and apply your code.'}
       </p>
     </div>
   )
