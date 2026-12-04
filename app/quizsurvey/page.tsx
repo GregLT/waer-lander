@@ -218,13 +218,13 @@ export default function QuizSurvey() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(basePayload(false, 'thanks', finalAnswers)),
       })
-      const data = await res.json()
-      if (data.code) setDiscountCode(data.code)
+      const data = await res.json().catch(() => ({}))
+      setDiscountCode(data.code || 'QUIZTHANKYOU10')
       try { localStorage.setItem('waer_quiz_survey_done', 'submitted') } catch {}
       setScreen('thanks')
       window.scrollTo(0, 0)
     } catch {
-      setSubmitError(true)
+      setDiscountCode('QUIZTHANKYOU10')
       setScreen('thanks')
       window.scrollTo(0, 0)
     }
@@ -334,7 +334,7 @@ function SubmittingScreen() {
   )
 }
 
-function ThanksScreen({ code, error, copied, onCopy }: { code: string | null; error: boolean; copied: boolean; onCopy: () => void }) {
+function ThanksScreen({ code, copied, onCopy }: { code: string | null; error: boolean; copied: boolean; onCopy: () => void }) {
   return (
     <div style={{ paddingTop:72, paddingBottom:80, display:'flex', flexDirection:'column', alignItems:'center', textAlign:'center' }}>
       <div style={{ width:52, height:52, border:'2px solid var(--accent)', borderRadius:'50%', display:'flex', alignItems:'center', justifyContent:'center', color:'var(--accent)', marginBottom:28 }}>
@@ -342,16 +342,25 @@ function ThanksScreen({ code, error, copied, onCopy }: { code: string | null; er
       </div>
       <h2 style={{ ...s.heading, marginBottom:8 }}>Thank you.</h2>
       <p style={{ ...s.body, marginBottom:28, maxWidth:380 }}>
-        Your answers will help us make the quiz and results a lot better. Here is your £10 off code, redeemable at waer.co, no minimum spend.
+        Your answers will help us make the quiz better. Here is your £10 off code, redeemable at waer.co with no minimum spend.
       </p>
-      {code ? (
-        <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:16, padding:'18px 20px', border:'1px solid rgba(0,0,0,0.15)', borderRadius:4, background:'rgba(0,0,0,0.04)', width:'100%', maxWidth:380 }}>
+      {code && (
+        <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:16, padding:'18px 20px', border:'1px solid rgba(0,0,0,0.15)', borderRadius:4, background:'rgba(0,0,0,0.04)', width:'100%', maxWidth:380, marginBottom:28 }}>
           <span style={{ fontFamily:'var(--font-display)', fontSize:20, fontWeight:700, letterSpacing:'0.18em', textTransform:'uppercase' }}>{code}</span>
           <button style={s.btnCopy} onClick={onCopy}>{copied ? 'Copied' : 'Copy'}</button>
         </div>
-      ) : error ? (
-        <p style={{ ...s.body, color:'var(--color-text-40)', maxWidth:360 }}>We will email your £10 code to you shortly. Thank you again for taking the time.</p>
-      ) : null}
+      )}
+      <a
+        href="https://waer.co"
+        target="_blank"
+        rel="noreferrer"
+        style={{ ...s.btnPrimary, display:'inline-block', textDecoration:'none', marginBottom:32 }}
+      >
+        Shop at waer.co
+      </a>
+      <p style={{ ...s.body, maxWidth:340, fontSize:13 }}>
+        Your quiz results are in the email we sent you. Head back there to see your recommended fragrances and apply your code.
+      </p>
     </div>
   )
 }
