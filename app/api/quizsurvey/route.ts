@@ -1,41 +1,42 @@
 import { NextResponse } from 'next/server'
 import { getSupabase } from '@/lib/supabase'
 
-const DISCOUNT_CODE  = 'QUIZTHANKYOU10'
+const DISCOUNT_CODE   = 'QUIZTHANKYOU10'
 const KLAVIYO_API_KEY = process.env.KLAVIYO_API_KEY || ''
 
-async function updateKlaviyo(email: string, quizResult: string, answers: Record<string, unknown>) {
-  if (!KLAVIYO_API_KEY || !email) return
-  const properties = {
-    quiz_survey_q1:        answers.q1,
-    quiz_survey_q2_rating: answers.q2_rating,
-    quiz_survey_q2_text:   answers.q2_text,
-    quiz_survey_q3_rating: answers.q3_rating,
-    quiz_survey_q3_why:    answers.q3_why,
-    quiz_survey_q4:        answers.q4,
-    quiz_survey_q5:        answers.q5,
-    quiz_survey_q6:        answers.q6,
-    quiz_survey_q7:        answers.q7,
-    quiz_survey_q8:        answers.q8,
-    quiz_survey_result:    quizResult,
-    quiz_survey_completed_at: new Date().toISOString(),
+async function sendKlaviyoEvent(kx: string, quizResult: string, answers: Record<string, unknown>, code: string) {
+  if (!KLAVIYO_API_KEY || !kx) return
+
+  const properties: Record<string, unknown> = {
+    quiz_result:          quizResult || undefined,
+    q1_reason:            answers.q1,
+    q1_reason_other:      answers.q1_other,
+    q2_brand_perception:  answers.q_brand,
+    q3_completed_quiz:    answers.q2_rating === 1 ? 'Yes' : answers.q2_rating === 0 ? 'No' : undefined,
+    q3_stopped_reason:    answers.q2_text,
+    q4_result_match:      answers.q3_rating,
+    q4_match_comment:     answers.q3_why_other,
+    q5_after_results:     answers.q4,
+    q6_barriers:          answers.q5,
+    q6_top_barrier:       Array.isArray(answers.q5) ? answers.q5[0] : undefined,
+    q7_would_have_helped: answers.q6,
+    q8_would_change:      answers.q7,
+    q9_buys_from:         answers.q8,
+    discount_code:        code,
   }
+
+  // Strip undefined values so Klaviyo doesn't store null properties
+  for (const k of Object.keys(properties)) {
+    if (properties[k] === undefined) delete properties[k]
+  }
+
   const headers = {
     'Authorization': `Klaviyo-API-Key ${KLAVIYO_API_KEY}`,
     'Content-Type': 'application/json',
     'revision': '2024-02-15',
   }
+
   try {
-    await fetch('https://a.klaviyo.com/api/profile-import/', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        data: {
-          type: 'profile',
-          attributes: { email, properties },
-        },
-      }),
-    })
     await fetch('https://a.klaviyo.com/api/events/', {
       method: 'POST',
       headers,
@@ -43,24 +44,39 @@ async function updateKlaviyo(email: string, quizResult: string, answers: Record<
         data: {
           type: 'event',
           attributes: {
-            metric: { data: { type: 'metric', attributes: { name: 'Quiz Survey Completed' } } },
-            profile: { data: { type: 'profile', attributes: { email } } },
+            metric: {
+              data: {
+                type: 'metric',
+                attributes: { name: 'Completed Quiz Survey' },
+              },
+            },
+            profile: {
+              data: {
+                type: 'profile',
+                attributes: { _kx: kx },
+              },
+            },
             properties,
           },
         },
       }),
     })
-  } catch { /* non-fatal */ }
+  } catch (e) {
+    console.error('klaviyo event error:', e)
+  }
 }
 
 export async function POST(req: Request) {
   try {
     const body = await req.json()
-    const { respondent_id, completed, email, quiz_result, ...rest } = body
+    const { respondent_id, completed, klaviyo_kx, quiz_result, ...rest } = body
 
     if (!respondent_id || typeof respondent_id !== 'string') {
       return NextResponse.json({ error: 'missing respondent_id' }, { status: 400 })
     }
+
+    // Strip fields that have no DB column
+    const { klaviyo_kx: _kx2, ...dbRest } = { klaviyo_kx, ...rest }
 
     const supabase = getSupabase()
 
@@ -68,7 +84,7 @@ export async function POST(req: Request) {
       const { error } = await supabase
         .from('quiz_survey_responses')
         .upsert(
-          { respondent_id, email, quiz_result, completed: false, updated_at: new Date().toISOString(), ...rest },
+          { respondent_id, quiz_result, completed: false, updated_at: new Date().toISOString(), ...dbRest },
           { onConflict: 'respondent_id' }
         )
       if (error) {
@@ -84,26 +100,28 @@ export async function POST(req: Request) {
       .from('quiz_survey_responses')
       .upsert(
         {
-          respondent_id, email, quiz_result,
+          respondent_id,
+          quiz_result,
           completed: true,
           completed_at: new Date().toISOString(),
           discount_code: code,
           updated_at: new Date().toISOString(),
-          ...rest,
+          ...dbRest,
         },
         { onConflict: 'respondent_id' }
       )
 
     if (error) {
       console.error('quiz upsert error:', error)
-      return NextResponse.json({ error: error.message }, { status: 500 })
+      // Still return the code even if DB save failed
+      return NextResponse.json({ ok: false, code, error: error.message }, { status: 200 })
     }
 
-    await updateKlaviyo(email || '', quiz_result || '', { ...rest, discount_code: code })
+    await sendKlaviyoEvent(klaviyo_kx || '', quiz_result || '', rest, code)
 
     return NextResponse.json({ ok: true, code })
   } catch (e) {
     console.error('quiz route error:', e)
-    return NextResponse.json({ error: 'internal error' }, { status: 500 })
+    return NextResponse.json({ code: DISCOUNT_CODE, error: 'internal error' }, { status: 200 })
   }
 }

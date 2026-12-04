@@ -148,12 +148,12 @@ export default function QuizSurvey() {
   const historyRef    = useRef<Screen[]>([])
   const respondentRef = useRef('')
   const startedAtRef  = useRef(0)
-  const emailRef      = useRef('')
+  const kxRef         = useRef('')   // Klaviyo _kx token from email link
   const quizResultRef = useRef('')
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
-    emailRef.current      = params.get('email') || ''
+    kxRef.current         = params.get('_kx') || ''
     quizResultRef.current = params.get('result') || ''
 
     try {
@@ -178,7 +178,7 @@ export default function QuizSurvey() {
   function basePayload(partial: boolean, to: Screen, merged: Answers) {
     return {
       respondent_id: respondentRef.current,
-      email:         emailRef.current || undefined,
+      klaviyo_kx:    kxRef.current || undefined,
       quiz_result:   quizResultRef.current || undefined,
       started_at:    new Date(startedAtRef.current || Date.now()).toISOString(),
       device:        getDevice(),
