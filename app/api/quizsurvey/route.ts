@@ -1,128 +1,112 @@
 import { NextResponse } from 'next/server'
 import { getSupabase } from '@/lib/supabase'
+import { FALLBACK_CODE, getServiceClient, lookupQuizJourney, mintCode, resolveEmailFromKx, pushToKlaviyo, type SurveyRow } from '@/lib/quizsurvey-server'
 
-const DISCOUNT_CODE   = 'QUIZTHANKYOU10'
-const KLAVIYO_API_KEY = process.env.KLAVIYO_API_KEY || ''
+// Only these fields can be written from the browser. Anything else (discount_code, redemption, klaviyo flags)
+// is set here on the server.
+const ANSWER_FIELDS = [
+  'started_at', 'time_taken_s', 'device', 'current_screen',
+  'q1', 'q1_other', 'q_brand', 'q2_rating', 'q2_text', 'q3_rating', 'q3_why_other', 'q4', 'q4_other',
+  'q5', 'q5_other', 'q5_country', 'q5_order', 'q6', 'q7', 'q8', 'q8_other', 'q8_order',
+] as const
 
-async function sendKlaviyoEvent(kx: string, quizResult: string, returnUrl: string, answers: Record<string, unknown>, code: string) {
-  if (!KLAVIYO_API_KEY || !kx) return
+function pickAnswers(body: Record<string, unknown>) {
+  const out: Record<string, unknown> = {}
+  for (const k of ANSWER_FIELDS) if (body[k] !== undefined) out[k] = body[k]
+  return out
+}
 
-  const properties: Record<string, unknown> = {
-    quiz_result:          quizResult || undefined,
-    results_url:          returnUrl || undefined,
-    q1_reason:            answers.q1,
-    q1_reason_other:      answers.q1_other,
-    q2_brand_perception:  answers.q_brand,
-    q3_completed_quiz:    answers.q2_rating === 1 ? 'Yes' : answers.q2_rating === 0 ? 'No' : undefined,
-    q3_stopped_reason:    answers.q2_text,
-    q4_result_match:      answers.q3_rating,
-    q4_match_comment:     answers.q3_why_other,
-    q5_after_results:     answers.q4,
-    q6_barriers:          answers.q5,
-    q6_top_barrier:       Array.isArray(answers.q5) ? answers.q5[0] : undefined,
-    q7_would_have_helped: answers.q6,
-    q8_would_change:      answers.q7,
-    q9_buys_from:         answers.q8,
-    discount_code:        code,
-  }
-
-  // Strip undefined values so Klaviyo doesn't store null properties
-  for (const k of Object.keys(properties)) {
-    if (properties[k] === undefined) delete properties[k]
-  }
-
-  const headers = {
-    'Authorization': `Klaviyo-API-Key ${KLAVIYO_API_KEY}`,
-    'Content-Type': 'application/json',
-    'revision': '2024-02-15',
-  }
-
-  try {
-    await fetch('https://a.klaviyo.com/api/events/', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        data: {
-          type: 'event',
-          attributes: {
-            metric: {
-              data: {
-                type: 'metric',
-                attributes: { name: 'Completed Quiz Survey' },
-              },
-            },
-            profile: {
-              data: {
-                type: 'profile',
-                attributes: { _kx: kx },
-              },
-            },
-            properties,
-          },
-        },
-      }),
-    })
-  } catch (e) {
-    console.error('klaviyo event error:', e)
-  }
+const cleanEmail = (v: unknown) => {
+  if (typeof v !== 'string') return undefined
+  const e = v.trim().toLowerCase()
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length <= 254 ? e : undefined
 }
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json()
-    const { respondent_id, completed, klaviyo_kx, quiz_result, return_url, ...rest } = body
-
+    const body = await req.json() as Record<string, unknown>
+    const respondent_id = body.respondent_id
     if (!respondent_id || typeof respondent_id !== 'string') {
       return NextResponse.json({ error: 'missing respondent_id' }, { status: 400 })
     }
+    // People arrive with a Klaviyo _kx token (or, as a fallback, ?email=). The email is resolved on the server.
+    const kx = typeof body.klaviyo_kx === 'string' ? body.klaviyo_kx.trim().slice(0, 300) || undefined : undefined
+    const results_url = typeof body.return_url === 'string' && /^https?:\/\//.test(body.return_url) ? body.return_url.slice(0, 600) : undefined
+    let email = cleanEmail(body.email)
+    const quiz_result = typeof body.quiz_result === 'string' ? body.quiz_result.trim().slice(0, 80) || undefined : undefined
+    const answers = pickAnswers(body)
+    const now = new Date().toISOString()
 
-    // Strip fields that have no DB column
-    const { klaviyo_kx: _kx2, return_url: _ru, ...dbRest } = { klaviyo_kx, return_url, ...rest }
+    const svc = getServiceClient()
+    const db = svc ?? getSupabase()
 
-    const supabase = getSupabase()
-
-    if (!completed) {
-      const { error } = await supabase
+    if (!body.completed) {
+      const { error } = await db
         .from('quiz_survey_responses')
-        .upsert(
-          { respondent_id, quiz_result, completed: false, updated_at: new Date().toISOString(), ...dbRest },
-          { onConflict: 'respondent_id' }
-        )
+        .upsert({ respondent_id, email, klaviyo_kx: kx, results_url, quiz_result, completed: false, updated_at: now, ...answers }, { onConflict: 'respondent_id' })
       if (error) {
-        console.error('quiz upsert error:', error)
+        console.error('quizsurvey upsert error:', error)
         return NextResponse.json({ error: error.message }, { status: 500 })
       }
       return NextResponse.json({ ok: true })
     }
 
-    const code = DISCOUNT_CODE
-
-    const { error } = await supabase
-      .from('quiz_survey_responses')
-      .upsert(
-        {
-          respondent_id,
-          quiz_result,
-          completed: true,
-          completed_at: new Date().toISOString(),
-          discount_code: code,
-          updated_at: new Date().toISOString(),
-          ...dbRest,
-        },
-        { onConflict: 'respondent_id' }
-      )
-
-    if (error) {
-      console.error('quiz upsert error:', error)
-      // Still return the code even if DB save failed
-      return NextResponse.json({ ok: false, code, error: error.message }, { status: 200 })
+    // Final submit. Without the service key we cannot read rows back, so keep the old behaviour (shared code).
+    if (!email && kx && svc) email = (await resolveEmailFromKx(kx)) ?? undefined
+    let code = FALLBACK_CODE
+    let issued: string | null = FALLBACK_CODE
+    if (svc) {
+      const { data: mine } = await svc.from('quiz_survey_responses')
+        .select('discount_code, completed').eq('respondent_id', respondent_id).maybeSingle()
+      if (mine?.completed && mine.discount_code) {
+        // Same person resubmitting: show the same code again.
+        return NextResponse.json({ ok: true, code: mine.discount_code })
+      }
+      // One unique code per email address. A second device or session shows the first code and mints nothing.
+      const prior = email
+        ? (await svc.from('quiz_survey_responses').select('discount_code')
+            .eq('email', email).eq('completed', true).not('discount_code', 'is', null)
+            .neq('respondent_id', respondent_id).limit(1)).data?.[0]
+        : undefined
+      if (prior?.discount_code) {
+        code = prior.discount_code
+        issued = null
+      } else {
+        const minted = await mintCode()
+        code = minted.code
+        issued = minted.code
+      }
     }
 
-    await sendKlaviyoEvent(klaviyo_kx || '', quiz_result || '', return_url || '', rest, code)
+    // Link back to the quiz journey. The lead scent stands in for quiz_result when the link had no ?result=.
+    const journey = svc && email ? await lookupQuizJourney(email) : null
+
+    const { error } = await db.from('quiz_survey_responses').upsert({
+      respondent_id, email, klaviyo_kx: kx, results_url, quiz_result: quiz_result ?? journey?.lead_scent ?? undefined, completed: true, completed_at: now, updated_at: now,
+      discount_code: issued, ...answers,
+      ...(journey ? { invite_id: journey.invite_id, journey_session_id: journey.session_id, lead_scent: journey.lead_scent } : {}),
+    }, { onConflict: 'respondent_id' })
+    if (error) {
+      console.error('quizsurvey upsert error:', error)
+      return NextResponse.json({ error: error.message }, { status: 500 })
+    }
+
+    // Klaviyo after the save, so a Klaviyo problem never loses an answer. Failures are recorded for the sync button.
+    if (svc && (email || kx) && issued) {
+      try {
+        const { data: row } = await svc.from('quiz_survey_responses').select('*').eq('respondent_id', respondent_id).single()
+        await pushToKlaviyo(row as SurveyRow)
+        await svc.from('quiz_survey_responses').update({ klaviyo_synced: true, klaviyo_error: null }).eq('respondent_id', respondent_id)
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e)
+        console.error('quizsurvey klaviyo failed:', msg)
+        await svc.from('quiz_survey_responses').update({ klaviyo_error: msg }).eq('respondent_id', respondent_id)
+      }
+    }
 
     return NextResponse.json({ ok: true, code })
   } catch (e) {
-    console.error('quiz route error:', e)
-    return NextResponse.json({ code: DISCOUNT_CODE, error: 'internal error' }, { status: 200 })
+    console.error('quizsurvey route error:', e)
+    return NextResponse.json({ error: 'internal error' }, { status: 500 })
   }
 }

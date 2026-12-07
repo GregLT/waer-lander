@@ -4,68 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 
 // ─── QUESTION DATA ────────────────────────────────────────────────────────────
-interface Opt { k: string; label: string; hasText?: boolean; fixed?: boolean }
-
-const Q1_OPTS: Opt[] = [
-  { k: 'find_me',   label: 'Find a fragrance for me' },
-  { k: 'gift',      label: 'Looking for a gift' },
-  { k: 'curious',   label: 'Just curious' },
-  { k: 'compare',   label: 'Compare with what I wear now' },
-  { k: 'instagram', label: 'Saw it on Instagram' },
-  { k: 'tiktok',    label: 'Saw it on TikTok' },
-  { k: 'discount',  label: 'Wanted the discount' },
-  { k: 'other',     label: 'Other', hasText: true, fixed: true },
-]
-
-const Q_BRAND_OPTS: Opt[] = [
-  { k: 'vial_rotate',  label: 'Fine fragrance in a travel vial you can refill and rotate' },
-  { k: 'quiz_only',    label: 'A fragrance quiz to recommend scents' },
-  { k: 'samples',      label: 'Fragrance samples to try before buying full size' },
-  { k: 'subscription', label: 'A fragrance subscription service' },
-  { k: 'not_sure',     label: 'Not sure', fixed: true },
-]
-
-const Q4_OPTS: Opt[] = [
-  { k: 'left',        label: 'Left straight away' },
-  { k: 'browsed',     label: 'Browsed the site' },
-  { k: 'saved',       label: 'Saved it for later' },
-  { k: 'compared',    label: 'Compared other brands' },
-  { k: 'shared',      label: 'Shared with someone' },
-  { k: 'bought_else', label: 'Bought elsewhere' },
-  { k: 'other',       label: 'Other', hasText: true, fixed: true },
-]
-
-const Q5_OPTS: Opt[] = [
-  { k: 'smell',    label: 'Cannot smell it first' },
-  { k: 'price',    label: 'Price' },
-  { k: 'vial',     label: 'Unsure about the vial format' },
-  { k: 'brand',    label: 'Do not know the brand yet' },
-  { k: 'results',  label: 'Did not trust the results' },
-  { k: 'ready',    label: 'Not ready to buy' },
-  { k: 'delivery', label: 'Delivery cost' },
-  { k: 'forgot',   label: 'Forgot' },
-  { k: 'other',    label: 'Other', hasText: true, fixed: true },
-]
-
-const Q6_OPTS: Opt[] = [
-  { k: 'sample',    label: 'Free sample' },
-  { k: 'price',     label: 'Lower entry price' },
-  { k: 'guarantee', label: 'Money-back guarantee' },
-  { k: 'reviews',   label: 'Reviews' },
-  { k: 'detail',    label: 'More detail on my results' },
-  { k: 'advice',    label: 'Advice from a real person' },
-  { k: 'nothing',   label: 'Nothing would have', fixed: true },
-]
-
-const Q8_OPTS: Opt[] = [
-  { k: 'sephora',     label: 'Sephora' },
-  { k: 'boots',       label: 'Boots' },
-  { k: 'brand_sites', label: 'Brand websites' },
-  { k: 'tiktok_shop', label: 'TikTok Shop' },
-  { k: 'amazon',      label: 'Amazon' },
-  { k: 'dept_stores', label: 'Department stores' },
-  { k: 'other',       label: 'Other', hasText: true, fixed: true },
-]
+import { type Opt, Q1_OPTS, Q_BRAND_OPTS, Q4_OPTS, Q5_OPTS, Q6_OPTS, Q8_OPTS } from '@/lib/quizsurvey-options'
 
 // ─── UTILS ───────────────────────────────────────────────────────────────────
 function shuffle<T>(arr: T[]): T[] {
@@ -106,6 +45,7 @@ interface Answers {
   q4_other?: string
   q5?: string[]         // ranked list: index 0 = biggest barrier
   q5_other?: string
+  q5_country?: string   // where they live, asked when they pick 'you do not ship to me yet'
   q5_order?: string[]
   q6?: string
   q7?: string
@@ -149,12 +89,14 @@ export default function QuizSurvey() {
   const respondentRef   = useRef('')
   const startedAtRef    = useRef(0)
   const kxRef           = useRef('')   // Klaviyo _kx token from email link
+  const emailRef        = useRef('')   // optional ?email= fallback
   const quizResultRef   = useRef('')
   const returnUrlRef    = useRef('')   // results panel URL to send them back to
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     kxRef.current         = params.get('_kx') || ''
+    emailRef.current      = params.get('email') || ''
     quizResultRef.current = params.get('result') || ''
     returnUrlRef.current  = params.get('return_url') || ''
 
@@ -181,6 +123,7 @@ export default function QuizSurvey() {
     return {
       respondent_id: respondentRef.current,
       klaviyo_kx:    kxRef.current || undefined,
+      email:         emailRef.current || undefined,
       quiz_result:   quizResultRef.current || undefined,
       return_url:    returnUrlRef.current || undefined,
       started_at:    new Date(startedAtRef.current || Date.now()).toISOString(),
@@ -236,7 +179,10 @@ export default function QuizSurvey() {
   if (!orders) return <div style={{ minHeight:'100vh', background:'var(--color-bg)' }} />
 
   const stepNum = STEP_NUM[screen]
-  const questionsLeft = stepNum !== undefined ? TOTAL_QUESTIONS - stepNum : null
+  // People who did not finish the quiz never saw results, so Q3 and Q4 are skipped for them.
+  const skipped = answers.q2_rating === 0 && stepNum !== undefined && stepNum >= 6 ? 2 : 0
+  const total = answers.q2_rating === 0 ? TOTAL_QUESTIONS - 2 : TOTAL_QUESTIONS
+  const questionsLeft = stepNum !== undefined ? total - (stepNum - skipped) : null
 
   return (
     <>
@@ -248,7 +194,7 @@ export default function QuizSurvey() {
         <div style={{ flex:1, minWidth:0, display:'flex', flexDirection:'column', justifyContent: screen === 'thanks' || screen === 'done' || screen === 'submitting' || screen === 'intro' ? 'center' : 'flex-start' }}>
           {screen !== 'intro' && screen !== 'thanks' && screen !== 'done' && screen !== 'submitting' && (
             <div style={{ height:2, background:'rgba(0,0,0,0.08)', position:'sticky', top:0, zIndex:20 }}>
-              <div style={{ height:'100%', background:'var(--accent)', width:`${PROGRESS[screen]}%`, transition:'width 0.35s ease' }} />
+              <div style={{ height:'100%', background:'var(--accent)', width:`${answers.q2_rating === 0 && STEP_NUM[screen] !== undefined && STEP_NUM[screen]! >= 6 ? Math.round(((STEP_NUM[screen]! - 2) / (TOTAL_QUESTIONS - 2)) * 94) : PROGRESS[screen]}%`, transition:'width 0.35s ease' }} />
             </div>
           )}
           <div style={{ maxWidth:540, width:'100%', padding:'0 clamp(20px,5vw,56px)' }}>
@@ -278,7 +224,7 @@ export default function QuizSurvey() {
 
             {screen === 'q1'      && <Q1Screen      answers={answers} opts={orders.q1}      onNext={a => go('q_brand', a)} />}
             {screen === 'q_brand' && <QBrandScreen  answers={answers} opts={orders.q_brand} onNext={a => go('q2', a)} />}
-            {screen === 'q2'      && <Q2Screen      answers={answers}                        onNext={a => go('q3', a)} />}
+            {screen === 'q2'      && <Q2Screen      answers={answers}                        onNext={a => go(a.q2_rating === 0 ? 'q5' : 'q3', a)} />}
             {screen === 'q3'      && <Q3Screen      answers={answers}                        onNext={a => go('q4', a)} />}
             {screen === 'q4'      && <Q4Screen      answers={answers} opts={orders.q4}      onNext={a => go('q5', a)} />}
             {screen === 'q5'      && <Q5Screen      answers={answers} opts={orders.q5}      onNext={a => go('q6', a)} />}
@@ -310,7 +256,7 @@ function IntroScreen({ onStart }: { onStart: () => void }) {
       <Image src="/assets/WAER_Wordmark_Black.png" alt="WAER" width={100} height={32} style={{ objectFit:'contain', height:32, width:'auto', marginBottom:48 }} />
       <h1 style={s.heading}>Tell us what happened.</h1>
       <p style={{ ...s.body, maxWidth:420, marginBottom:40 }}>
-        You took the WAER fragrance quiz but did not buy. We want to know why. 9 quick questions, about 2 minutes. As a thank you, you will get a £10 code at the end.
+        You took the WAER fragrance quiz but did not buy. We want to know why. 9 quick questions, about 2 minutes. As a thank you, you will get a £10 code at the end, redeemable against any WAER product.
       </p>
       <button style={s.btnPrimary} onClick={onStart}>Start</button>
     </div>
@@ -345,7 +291,7 @@ function ThanksScreen({ code, returnUrl, copied, onCopy }: { code: string | null
       </div>
       <h2 style={{ ...s.heading, marginBottom:8 }}>Thank you.</h2>
       <p style={{ ...s.body, marginBottom:28, maxWidth:380 }}>
-        Your answers will help us make the quiz better. Here is your £10 off code, redeemable at waer.co with no minimum spend.
+        Your answers will help us make the quiz better. Here is your £10 off code, redeemable against any WAER product at waer.co. One use.
       </p>
       {code && (
         <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:16, padding:'18px 20px', border:'1px solid rgba(0,0,0,0.15)', borderRadius:4, background:'rgba(0,0,0,0.04)', width:'100%', maxWidth:380, marginBottom:28 }}>
@@ -353,6 +299,7 @@ function ThanksScreen({ code, returnUrl, copied, onCopy }: { code: string | null
           <button style={s.btnCopy} onClick={onCopy}>{copied ? 'Copied' : 'Copy'}</button>
         </div>
       )}
+      {code && <p style={{ ...s.body, fontSize:12, marginTop:-16, marginBottom:28 }}>Terms and conditions apply. Minimum spend £25.</p>}
       <a
         href={returnUrl || 'https://waer.co'}
         target="_blank"
@@ -500,6 +447,7 @@ function Q4Screen({ answers, opts, onNext }: { answers: Answers; opts: Opt[]; on
 function Q5Screen({ answers, opts, onNext }: { answers: Answers; opts: Opt[]; onNext: (a: Answers) => void }) {
   const [ranked, setRanked] = useState<string[]>(answers.q5 || [])
   const [other, setOther]   = useState(answers.q5_other || '')
+  const [country, setCountry] = useState(answers.q5_country || '')
 
   function handleTap(k: string) {
     if (ranked.includes(k)) setRanked(ranked.filter(x => x !== k))
@@ -523,8 +471,11 @@ function Q5Screen({ answers, opts, onNext }: { answers: Answers; opts: Opt[]; on
                 </span>
                 {opt.label}
               </button>
-              {opt.hasText && isRanked && (
+              {opt.hasText && isRanked && opt.k === 'other' && (
                 <input style={{ ...s.input, marginTop:6 }} type="text" placeholder="Please specify..." value={other} onChange={e => setOther(e.target.value)} onClick={e => e.stopPropagation()} />
+              )}
+              {opt.hasText && isRanked && opt.k === 'noship' && (
+                <input style={{ ...s.input, marginTop:6 }} type="text" placeholder="Where do you live? (optional)" value={country} onChange={e => setCountry(e.target.value)} onClick={e => e.stopPropagation()} />
               )}
             </div>
           )
@@ -533,7 +484,7 @@ function Q5Screen({ answers, opts, onNext }: { answers: Answers; opts: Opt[]; on
       {ranked.length > 0 && (
         <p style={{ ...s.body, fontSize:12, marginBottom:20 }}>Tap a selected item to remove it.</p>
       )}
-      <NavRow onNext={() => ranked.length ? onNext({ ...answers, q5: ranked, q5_other: other || undefined, q5_order: opts.map(o => o.k) }) : undefined} disabled={!ranked.length} />
+      <NavRow onNext={() => ranked.length ? onNext({ ...answers, q5: ranked, q5_other: ranked.includes('other') && other ? other : undefined, q5_country: ranked.includes('noship') && country ? country : undefined, q5_order: opts.map(o => o.k) }) : undefined} disabled={!ranked.length} />
     </QWrap>
   )
 }
