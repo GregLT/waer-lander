@@ -1,347 +1,246 @@
-import { createClient } from '@supabase/supabase-js'
+import { cookies } from 'next/headers'
 import { notFound } from 'next/navigation'
+import { ADMIN_COOKIE, isAdminCookie } from '@/lib/quizsurvey-auth'
+import { getServiceClient } from '@/lib/quizsurvey-server'
+import { computeStats, type AudienceRow, type RankRow, type ScaleStat, type StatRow, type Tally } from '@/lib/quizsurvey-stats'
+import { AudienceForm, SyncButton } from './Controls'
 
-const SUPABASE_URL = 'https://uagrnylqcgqzkigvbljd.supabase.co'
+export const dynamic = 'force-dynamic'
 
-type Row = {
-  id: number
-  email: string | null
-  quiz_result: string | null
-  completed: boolean
-  q1: string | null
-  q2_rating: number | null
-  q2_text: string | null
-  q_brand: string | null
-  q3_rating: number | null
-  q3_why_other: string | null
-  q4: string | null
-  q4_other: string | null
-  q5: string[] | null
-  q6: string | null
-  q7: string | null
-  q8: string[] | null
-  started_at: string
-  completed_at: string | null
-}
+const COLS = 'email,quiz_result,completed,q1,q_brand,q2_rating,q2_text,q3_rating,q3_why_other,q4,q5,q5_country,q6,q7,q8,discount_code,code_redeemed,redeemed_revenue,completed_at,klaviyo_synced'
 
-function pct(n: number, total: number) {
-  if (!total) return '0%'
-  return `${Math.round((n / total) * 100)}%`
-}
+const pct = (x: number | null) => (x == null ? 'n/a' : `${(x * 100).toFixed(1)}%`)
+const gbp = (x: number) => `£${x.toLocaleString('en-GB', { minimumFractionDigits: x % 1 ? 2 : 0, maximumFractionDigits: 2 })}`
 
-function countValues(rows: Row[], field: keyof Row): Record<string, number> {
-  const counts: Record<string, number> = {}
-  for (const row of rows) {
-    const val = row[field]
-    if (!val) continue
-    if (Array.isArray(val)) {
-      for (const v of val) {
-        counts[v] = (counts[v] || 0) + 1
-      }
-    } else {
-      const s = String(val)
-      counts[s] = (counts[s] || 0) + 1
-    }
+export default async function AdminPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+  if (!process.env.QUIZ_ADMIN_PASSWORD) return notFound()
+  const params = await searchParams
+
+  if (!isAdminCookie((await cookies()).get(ADMIN_COOKIE)?.value)) {
+    return (
+      <main style={{ padding: 40, fontFamily: 'system-ui, sans-serif', maxWidth: 360 }}>
+        <h1 style={{ fontSize: 20 }}>Quiz survey admin</h1>
+        <form method="post" action="/api/quizsurvey/admin/login" style={{ display: 'flex', gap: 8 }}>
+          <input type="password" name="password" placeholder="Password" autoFocus style={{ flex: 1, padding: 10, fontSize: 14 }} />
+          <button type="submit" style={{ padding: '10px 16px', background: '#1a1a1a', color: '#fff', border: 'none', borderRadius: 4 }}>Enter</button>
+        </form>
+        {params.error && <p style={{ color: '#b00020', fontSize: 13 }}>Wrong password.</p>}
+      </main>
+    )
   }
-  return Object.fromEntries(Object.entries(counts).sort((a, b) => b[1] - a[1]))
-}
 
-function countByResult(rows: Row[], field: keyof Row): Record<string, Record<string, number>> {
-  const out: Record<string, Record<string, number>> = {}
-  for (const row of rows) {
-    const result = row.quiz_result || 'unknown'
-    const val = row[field]
-    if (!val) continue
-    if (!out[result]) out[result] = {}
-    if (Array.isArray(val)) {
-      for (const v of val) {
-        out[result][v] = (out[result][v] || 0) + 1
-      }
-    } else {
-      const s = String(val)
-      out[result][s] = (out[result][s] || 0) + 1
-    }
+  const svc = getServiceClient()
+  if (!svc) {
+    return (
+      <main style={{ padding: 40, fontFamily: 'system-ui, sans-serif' }}>
+        <h1>Admin</h1>
+        <p style={{ color: 'red' }}>SUPABASE_SERVICE_ROLE_KEY is not set. Add it to the Vercel environment variables.</p>
+      </main>
+    )
   }
-  return out
+
+  const [resp, aud] = await Promise.all([
+    svc.from('quiz_survey_responses').select(COLS).order('id', { ascending: false }),
+    svc.from('quiz_survey_audience').select('grp,purchased,purchase_total'),
+  ])
+  if (resp.error) {
+    return (
+      <main style={{ padding: 40, fontFamily: 'system-ui, sans-serif' }}>
+        <h1>Admin</h1>
+        <p style={{ color: 'red' }}>Error: {resp.error.message}. If it mentions a missing column, run supabase/migrations/005_quiz_survey_tracking.sql.</p>
+      </main>
+    )
+  }
+
+  const rows = (resp.data ?? []) as unknown as (StatRow & { klaviyo_synced: boolean | null })[]
+  const s = computeStats(rows, (aud.data ?? []) as unknown as AudienceRow[])
+  const klaviyoPending = rows.filter(r => r.completed && r.email && !r.klaviyo_synced).length
+
+  return (
+    <main style={{ padding: '40px 24px 80px', fontFamily: 'system-ui, sans-serif', maxWidth: 900, margin: '0 auto' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start', marginBottom: 24 }}>
+        <div>
+          <h1 style={{ margin: '0 0 4px', fontSize: 24, fontWeight: 700 }}>Quiz Survey Admin</h1>
+          <p style={{ margin: 0, color: '#666', fontSize: 14 }}>Results as of {new Date().toLocaleString('en-GB', { timeZone: 'Europe/London' })}</p>
+        </div>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+          <SyncButton />
+          <a href="/api/quizsurvey/admin/export" style={{ background: '#fff', color: '#1a1a1a', border: '1px solid #1a1a1a', borderRadius: 4, padding: '8px 16px', fontSize: 12, letterSpacing: '0.06em', textTransform: 'uppercase', textDecoration: 'none' }}>Export CSV</a>
+        </div>
+      </div>
+
+      <div style={{ padding: '12px 16px', marginBottom: 28, fontSize: 13, borderRadius: 4, background: s.reachedTarget ? '#e8f7d4' : '#f4f1ec', border: `1px solid ${s.reachedTarget ? '#7ab33a' : '#ddd'}` }}>
+        {s.reachedTarget
+          ? `Target reached: ${s.n} completed responses. Any single answer is accurate to about ±${s.moe!.toFixed(0)} points, so these results are safe to act on.`
+          : `${s.n} of ${s.target} completed responses. At ${s.target} any single answer is accurate to about ±10 points${s.n ? `; right now about ±${s.moe!.toFixed(0)}, so treat it as directional` : ''}.`}
+      </div>
+
+      <Section title="Overview">
+        <div style={{ display: 'flex', gap: 32, flexWrap: 'wrap' }}>
+          <Stat label="Started" value={s.started} />
+          <Stat label="Completed" value={s.n} sub={pct(s.completionRate)} />
+          <Stat label="Invited" value={s.invited} sub="from audience upload" />
+          <Stat label="Response rate" value={pct(s.responseRate)} />
+          <Stat label="Unique codes redeemed" value={`${s.codes.redeemed} of ${s.codes.unique}`} sub={pct(s.codes.rate)} />
+          <Stat label="Code revenue" value={gbp(s.codes.revenue)} />
+        </div>
+        {(s.codes.fallback > 0 || klaviyoPending > 0) && (
+          <p style={{ fontSize: 12, color: '#8a5a00', marginTop: 16 }}>
+            {s.codes.fallback > 0 && `${s.codes.fallback} responses got the shared fallback code, which cannot be tracked per person (Shopify was not configured or failed). `}
+            {klaviyoPending > 0 && `${klaviyoPending} completed responses are not in Klaviyo yet. Press Sync to retry.`}
+          </p>
+        )}
+      </Section>
+
+      <Section title="Holdout" note="Purchase rate since being assigned. If invited and control are close, the survey itself is not driving purchases.">
+        <table style={{ borderCollapse: 'collapse', fontSize: 13, width: '100%' }}>
+          <thead><tr>{['Group', 'People', 'Purchased', 'Rate', 'Revenue'].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
+          <tbody>
+            {(['invited', 'control'] as const).map(g => (
+              <tr key={g}>
+                <td style={{ ...td, textTransform: 'capitalize' }}>{g}</td><td style={td}>{s.holdout[g].n}</td><td style={td}>{s.holdout[g].purchased}</td>
+                <td style={td}>{pct(s.holdout[g].rate)}</td><td style={td}>{gbp(s.holdout[g].revenue)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <AudienceForm />
+      </Section>
+
+      <Section title="Q1 Main reason for taking the quiz"><Bars rows={s.q1} /></Section>
+      <Section title="Q2 What they think WAER offers"><Bars rows={s.qBrand} /></Section>
+
+      <Section title="Q3 Did they finish the quiz?">
+        <Bars rows={[
+          { k: 'yes', label: 'Saw their results', count: s.q2.finished, pct: s.n ? s.q2.finished / s.n : 0 },
+          { k: 'no', label: 'Stopped early', count: s.q2.quit, pct: s.n ? s.q2.quit / s.n : 0 },
+        ]} />
+        {s.q2.why.length > 0 && (
+          <div style={{ marginTop: 16 }}>
+            <div style={sub}>Why they stopped, in their words</div>
+            {s.q2.why.map((w, i) => <p key={i} style={{ fontSize: 13, margin: '4px 0' }}>{w}</p>)}
+          </div>
+        )}
+      </Section>
+
+      <Section title="Q4 How well results matched expectations" note="Only people who saw their results. The reason behind each score is under In their words.">
+        <ScaleBars s={s.q3} />
+      </Section>
+
+      <Section title="Q5 What they did after results" note={`Only people who saw their results (${s.q4Base}).`}><Bars rows={s.q4} /></Section>
+
+      <Section title="Q6 What stopped them buying, ranked" note="Everyone ranked the barriers they picked, biggest first.">
+        <RankTable rows={s.q5} n={s.n} />
+      </Section>
+
+      <Section title="Q7 What would most have made them buy"><Bars rows={s.q6} /></Section>
+      <Section title="Q9 Where they usually buy fragrance"><Bars rows={s.q8} /></Section>
+
+      <Section title="Q4 and Q6 by quiz result" note="Small groups swing wildly. Read the base before the bar.">
+        {s.byResult.length === 0 && <p style={{ color: '#888', fontSize: 13 }}>No data yet</p>}
+        {s.byResult.map(r => (
+          <div key={r.result} style={{ borderTop: '1px solid #eee', padding: '16px 0' }}>
+            <div style={{ fontSize: 14, marginBottom: 10 }}><strong>{r.result}</strong> <span style={{ color: '#888' }}>n={r.n}, saw results: {r.sawResults}</span></div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 24 }}>
+              <div><div style={sub}>Q4 match score</div><ScaleBars s={r.q3} /></div>
+              <div><div style={sub}>Q6 what stopped them, ranked</div><RankTable rows={r.q5} n={r.n} /></div>
+            </div>
+          </div>
+        ))}
+      </Section>
+
+      <Section title="Where they live (we do not ship there yet)" note="Asked only when someone picks that Q6 answer, and optional.">
+        {s.countries.length === 0 && <p style={{ color: '#888', fontSize: 13 }}>Nothing yet</p>}
+        {s.countries.map((c, i) => (
+          <div key={i} style={{ borderTop: '1px solid #eee', padding: '6px 0', fontSize: 13, display: 'flex', justifyContent: 'space-between' }}><span>{c.label}</span><b>{c.count}</b></div>
+        ))}
+      </Section>
+
+      <Section title="In their words" note="Q8 change one thing, and why they gave their Q4 score.">
+        {s.text.length === 0 && <p style={{ color: '#888', fontSize: 13 }}>Nothing yet</p>}
+        {s.text.map((t, i) => (
+          <div key={i} style={{ borderTop: '1px solid #eee', padding: '10px 0', fontSize: 13 }}>
+            <div style={{ color: '#888', fontSize: 11, marginBottom: 4 }}>{t.at ? new Date(t.at).toLocaleDateString('en-GB') : ''} · {t.quizResult ?? 'unknown result'}</div>
+            {t.change && <div>Change: {t.change}</div>}
+            {t.whyScore && <div style={{ color: '#666' }}>Why {t.score ?? '?'} out of 5: {t.whyScore}</div>}
+          </div>
+        ))}
+      </Section>
+    </main>
+  )
 }
 
-function BarChart({ counts, total }: { counts: Record<string, number>; total: number }) {
-  if (!Object.keys(counts).length) return <p style={{ color: '#888', fontSize: 13 }}>No data yet</p>
+const th: React.CSSProperties = { padding: '6px 12px', textAlign: 'left', borderBottom: '2px solid #ddd', fontWeight: 600, whiteSpace: 'nowrap' }
+const td: React.CSSProperties = { padding: '6px 12px', borderBottom: '1px solid #eee' }
+const sub: React.CSSProperties = { fontSize: 11, color: '#888', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 }
+
+function Section({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+  return (
+    <section style={{ marginBottom: 36, paddingBottom: 36, borderBottom: '1px solid #eee' }}>
+      <h2 style={{ fontSize: 16, fontWeight: 600, margin: '0 0 4px' }}>{title}</h2>
+      {note && <p style={{ fontSize: 12, color: '#888', margin: '0 0 14px' }}>{note}</p>}
+      {!note && <div style={{ height: 12 }} />}
+      {children}
+    </section>
+  )
+}
+
+function Stat({ label, value, sub: subText }: { label: string; value: string | number; sub?: string }) {
+  return (
+    <div>
+      <div style={{ fontSize: 26, fontWeight: 700 }}>{value}</div>
+      <div style={{ fontSize: 12, color: '#666' }}>{label}</div>
+      {subText && <div style={{ fontSize: 11, color: '#999' }}>{subText}</div>}
+    </div>
+  )
+}
+
+function Bars({ rows }: { rows: Tally[] }) {
+  if (!rows.length) return <p style={{ color: '#888', fontSize: 13 }}>No data yet</p>
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      {Object.entries(counts).map(([label, n]) => (
-        <div key={label} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div style={{ width: 200, fontSize: 13, color: '#444', flexShrink: 0 }}>{label}</div>
+      {rows.map(r => (
+        <div key={r.k} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ width: 200, fontSize: 13, color: '#444', flexShrink: 0 }}>{r.label}</div>
           <div style={{ flex: 1, background: '#eee', borderRadius: 3, height: 18 }}>
-            <div
-              style={{
-                width: pct(n, total),
-                background: '#1a1a1a',
-                height: '100%',
-                borderRadius: 3,
-                minWidth: n ? 4 : 0,
-              }}
-            />
+            <div style={{ width: `${Math.round(r.pct * 100)}%`, background: '#1a1a1a', height: '100%', borderRadius: 3, minWidth: r.count ? 4 : 0 }} />
           </div>
-          <div style={{ width: 70, fontSize: 13, color: '#666', textAlign: 'right' }}>
-            {n} ({pct(n, total)})
-          </div>
+          <div style={{ width: 80, fontSize: 13, color: '#666', textAlign: 'right' }}>{r.count} ({Math.round(r.pct * 100)}%)</div>
         </div>
       ))}
     </div>
   )
 }
 
-function CrossTab({ byResult, field }: { byResult: Record<string, Record<string, number>>; field: string }) {
-  const results = Object.keys(byResult).sort()
-  if (!results.length) return <p style={{ color: '#888', fontSize: 13 }}>No data yet</p>
+function ScaleBars({ s }: { s: ScaleStat }) {
+  if (!s.n) return <p style={{ color: '#888', fontSize: 13 }}>No data yet</p>
+  return (
+    <>
+      <p style={{ fontSize: 13, margin: '0 0 10px' }}>Average {s.mean!.toFixed(2)} out of 5 (base {s.n})</p>
+      <Bars rows={s.dist.map(d => ({ k: String(d.v), label: String(d.v), count: d.count, pct: s.n ? d.count / s.n : 0 }))} />
+    </>
+  )
+}
 
-  const allValues = Array.from(
-    new Set(results.flatMap((r) => Object.keys(byResult[r])))
-  ).sort()
-
+// Main drivers: how often each barrier was ranked first, and its average rank (1 is the biggest barrier).
+function RankTable({ rows, n }: { rows: RankRow[]; n: number }) {
+  if (!n) return <p style={{ color: '#888', fontSize: 13 }}>No data yet</p>
   return (
     <div style={{ overflowX: 'auto' }}>
-      <table style={{ borderCollapse: 'collapse', fontSize: 13, minWidth: 400 }}>
-        <thead>
-          <tr>
-            <th style={thStyle}>{field}</th>
-            {results.map((r) => (
-              <th key={r} style={thStyle}>{r}</th>
-            ))}
-          </tr>
-        </thead>
+      <table style={{ borderCollapse: 'collapse', fontSize: 13, width: '100%', minWidth: 420 }}>
+        <thead><tr>{['Barrier', 'Mentioned', 'Ranked first', 'Avg rank'].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
         <tbody>
-          {allValues.map((v) => (
-            <tr key={v}>
-              <td style={tdStyle}>{v}</td>
-              {results.map((r) => (
-                <td key={r} style={{ ...tdStyle, textAlign: 'center' }}>
-                  {byResult[r][v] || 0}
-                </td>
-              ))}
+          {rows.map(r => (
+            <tr key={r.k}>
+              <td style={td}>{r.label}</td>
+              <td style={td}>{r.count} ({Math.round(r.pct * 100)}%)</td>
+              <td style={{ ...td, fontWeight: r.first ? 600 : 400 }}>{r.first} ({Math.round(r.firstPct * 100)}%)</td>
+              <td style={td}>{r.avgRank == null ? 'n/a' : r.avgRank.toFixed(1)}</td>
             </tr>
           ))}
         </tbody>
       </table>
+      <p style={{ fontSize: 11, color: '#999', margin: '8px 0 0' }}>Base {n}. Often mentioned but rarely ranked first means a minor irritant, not a main driver.</p>
     </div>
   )
-}
-
-const thStyle: React.CSSProperties = {
-  padding: '6px 12px',
-  textAlign: 'left',
-  borderBottom: '2px solid #ddd',
-  fontWeight: 600,
-  whiteSpace: 'nowrap',
-}
-const tdStyle: React.CSSProperties = {
-  padding: '5px 12px',
-  borderBottom: '1px solid #eee',
-}
-
-export default async function AdminPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ password?: string }>
-}) {
-  const params = await searchParams
-  const adminPassword = process.env.QUIZ_ADMIN_PASSWORD
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-
-  if (!adminPassword || params.password !== adminPassword) {
-    return notFound()
-  }
-
-  if (!serviceKey) {
-    return (
-      <main style={{ padding: 40, fontFamily: 'system-ui, sans-serif' }}>
-        <h1>Admin</h1>
-        <p style={{ color: 'red' }}>
-          SUPABASE_SERVICE_ROLE_KEY is not set. Add it to Vercel environment variables.
-        </p>
-      </main>
-    )
-  }
-
-  const supabase = createClient(SUPABASE_URL, serviceKey, {
-    auth: { persistSession: false },
-  })
-
-  const { data, error } = await supabase
-    .from('quiz_survey_responses')
-    .select(
-      'id,email,quiz_result,completed,q1,q2_rating,q2_text,q_brand,q3_rating,q3_why_other,q4,q4_other,q5,q6,q7,q8,started_at,completed_at'
-    )
-    .order('id', { ascending: false })
-
-  if (error) {
-    return (
-      <main style={{ padding: 40, fontFamily: 'system-ui, sans-serif' }}>
-        <h1>Admin</h1>
-        <p style={{ color: 'red' }}>Error: {error.message}</p>
-      </main>
-    )
-  }
-
-  const rows: Row[] = data || []
-  const total = rows.length
-  const completed = rows.filter((r) => r.completed)
-  const completedCount = completed.length
-
-  const q3CrossTab = countByResult(completed, 'q3_rating')
-  const q5CrossTab = countByResult(completed, 'q5')
-
-  const openTextQ3 = completed.filter(r => r.q3_why_other).map(r => ({
-    rating: r.q3_rating,
-    text: r.q3_why_other,
-  }))
-
-  return (
-    <main style={{ padding: '40px 32px', fontFamily: 'system-ui, sans-serif', maxWidth: 900 }}>
-      <h1 style={{ margin: '0 0 4px', fontSize: 24, fontWeight: 700 }}>Quiz Survey Admin</h1>
-      <p style={{ margin: '0 0 36px', color: '#666', fontSize: 14 }}>
-        Results as of {new Date().toLocaleString('en-GB', { timeZone: 'Europe/London' })}
-      </p>
-
-      <section style={sectionStyle}>
-        <h2 style={h2Style}>Overview</h2>
-        <div style={{ display: 'flex', gap: 32, flexWrap: 'wrap' }}>
-          <Stat label="Total responses" value={total} />
-          <Stat label="Completed" value={completedCount} />
-          <Stat label="Completion rate" value={pct(completedCount, total)} />
-        </div>
-      </section>
-
-      <section style={sectionStyle}>
-        <h2 style={h2Style}>Q1 - What was your main reason for taking the quiz?</h2>
-        <BarChart counts={countValues(completed, 'q1')} total={completedCount} />
-      </section>
-
-      <section style={sectionStyle}>
-        <h2 style={h2Style}>Q2 - What do you think WAER is offering?</h2>
-        <BarChart counts={countValues(completed, 'q_brand')} total={completedCount} />
-      </section>
-
-      <section style={sectionStyle}>
-        <h2 style={h2Style}>Q3 - Did they complete the quiz? (1 = yes, 0 = no)</h2>
-        <BarChart counts={countValues(completed, 'q2_rating')} total={completedCount} />
-        {completed.filter(r => r.q2_text).length > 0 && (
-          <>
-            <h3 style={{ marginTop: 20, fontSize: 14, fontWeight: 600 }}>Why they stopped (open text)</h3>
-            <ul style={{ fontSize: 13, color: '#444', paddingLeft: 20, lineHeight: 1.8 }}>
-              {completed.filter(r => r.q2_text).map(r => (
-                <li key={r.id}>{r.q2_text}</li>
-              ))}
-            </ul>
-          </>
-        )}
-      </section>
-
-      <section style={sectionStyle}>
-        <h2 style={h2Style}>Q4 - How well did your results match what you expected? (1-5)</h2>
-        <BarChart counts={countValues(completed, 'q3_rating')} total={completedCount} />
-        <h3 style={{ marginTop: 24, fontSize: 14, fontWeight: 600 }}>By quiz result type</h3>
-        <CrossTab byResult={q3CrossTab} field="Rating" />
-        {openTextQ3.length > 0 && (
-          <>
-            <h3 style={{ marginTop: 20, fontSize: 14, fontWeight: 600 }}>Open text responses</h3>
-            <ul style={{ fontSize: 13, color: '#444', paddingLeft: 20, lineHeight: 1.8 }}>
-              {openTextQ3.map((item, i) => (
-                <li key={i}><strong>{item.rating}/5:</strong> {item.text}</li>
-              ))}
-            </ul>
-          </>
-        )}
-      </section>
-
-      <section style={sectionStyle}>
-        <h2 style={h2Style}>Q5 - What did you do after seeing your results?</h2>
-        <BarChart counts={countValues(completed, 'q4')} total={completedCount} />
-      </section>
-
-      <section style={sectionStyle}>
-        <h2 style={h2Style}>Q6 - What stopped you buying? (ranked: index 0 = biggest barrier)</h2>
-        <BarChart counts={countValues(completed, 'q5')} total={completedCount} />
-        <h3 style={{ marginTop: 24, fontSize: 14, fontWeight: 600 }}>By quiz result type</h3>
-        <CrossTab byResult={q5CrossTab} field="Option" />
-      </section>
-
-      <section style={sectionStyle}>
-        <h2 style={h2Style}>Q7 - What would most have helped you decide?</h2>
-        <BarChart counts={countValues(completed, 'q6')} total={completedCount} />
-      </section>
-
-      <section style={sectionStyle}>
-        <h2 style={h2Style}>Q8 - What one thing would you change about the quiz or results?</h2>
-        {completed.filter(r => r.q7).length > 0 ? (
-          <ul style={{ fontSize: 13, color: '#444', paddingLeft: 20, lineHeight: 1.8 }}>
-            {completed.filter(r => r.q7).map(r => (
-              <li key={r.id}>{r.q7}</li>
-            ))}
-          </ul>
-        ) : (
-          <p style={{ color: '#888', fontSize: 13 }}>No data yet</p>
-        )}
-      </section>
-
-      <section style={sectionStyle}>
-        <h2 style={h2Style}>Q9 - Where do you usually buy fragrance?</h2>
-        <BarChart counts={countValues(completed, 'q8')} total={completedCount} />
-      </section>
-
-      <section style={sectionStyle}>
-        <h2 style={h2Style}>All responses ({total})</h2>
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ borderCollapse: 'collapse', fontSize: 12, width: '100%' }}>
-            <thead>
-              <tr>
-                {['#', 'Email', 'Quiz result', 'Done', 'Q1', 'Q2 (brand)', 'Q3 (complete?)', 'Q4 (match)', 'Started'].map((h) => (
-                  <th key={h} style={thStyle}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.id}>
-                  <td style={tdStyle}>{r.id}</td>
-                  <td style={tdStyle}>{r.email || '-'}</td>
-                  <td style={tdStyle}>{r.quiz_result || '-'}</td>
-                  <td style={{ ...tdStyle, textAlign: 'center' }}>{r.completed ? 'Y' : ''}</td>
-                  <td style={tdStyle}>{r.q1 || '-'}</td>
-                  <td style={tdStyle}>{r.q_brand || '-'}</td>
-                  <td style={{ ...tdStyle, textAlign: 'center' }}>{r.q2_rating ?? '-'}</td>
-                  <td style={{ ...tdStyle, textAlign: 'center' }}>{r.q3_rating ?? '-'}</td>
-                  <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>
-                    {new Date(r.started_at).toLocaleDateString('en-GB')}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </main>
-  )
-}
-
-function Stat({ label, value }: { label: string; value: string | number }) {
-  return (
-    <div>
-      <div style={{ fontSize: 28, fontWeight: 700 }}>{value}</div>
-      <div style={{ fontSize: 13, color: '#666' }}>{label}</div>
-    </div>
-  )
-}
-
-const sectionStyle: React.CSSProperties = {
-  marginBottom: 40,
-  paddingBottom: 40,
-  borderBottom: '1px solid #eee',
-}
-
-const h2Style: React.CSSProperties = {
-  fontSize: 16,
-  fontWeight: 600,
-  margin: '0 0 16px',
 }
