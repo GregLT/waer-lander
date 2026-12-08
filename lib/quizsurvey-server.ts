@@ -207,6 +207,15 @@ export function klaviyoProperties(r: SurveyRow): Record<string, unknown> {
   return p
 }
 
+// The Klaviyo metric that triggers the code email flow. Override with KLAVIYO_SURVEY_EVENT if the flow listens to another name.
+const SURVEY_EVENT_NAME = process.env.KLAVIYO_SURVEY_EVENT || 'Quiz Survey Completed'
+
+// Klaviyo explains a rejection in the response body, so keep the start of it in the error that gets stored.
+async function klaviyoFail(what: string, res: Response): Promise<Error> {
+  const body = (await res.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300)
+  return new Error(`${what} ${res.status}${body ? `: ${body}` : ''}`)
+}
+
 // Throws on failure so the caller can record it and the sync button can retry.
 export async function pushToKlaviyo(r: SurveyRow): Promise<void> {
   const key = process.env.KLAVIYO_API_KEY
@@ -221,7 +230,7 @@ export async function pushToKlaviyo(r: SurveyRow): Promise<void> {
       method: 'POST', headers,
       body: JSON.stringify({ data: { type: 'profile', attributes: { email: r.email, properties } } }),
     })
-    if (!profile.ok) throw new Error(`Klaviyo profile update ${profile.status}`)
+    if (!profile.ok) throw await klaviyoFail('Klaviyo profile update', profile)
   }
 
   const event = await fetch('https://a.klaviyo.com/api/events/', {
@@ -236,11 +245,11 @@ export async function pushToKlaviyo(r: SurveyRow): Promise<void> {
           // https://waer.co/pages/invite?id={{ event.invite_id }}&token={{ event.session_id }}#/result works in a flow on this event.
           // session_id is the link token, so it goes on the event only, never on the profile.
           properties: { ...properties, discount_code: r.discount_code, results_url: r.results_url ?? undefined, invite_id: r.invite_id ?? undefined, session_id: r.journey_session_id ?? undefined },
-          metric: { data: { type: 'metric', attributes: { name: 'Completed Quiz Survey' } } },
+          metric: { data: { type: 'metric', attributes: { name: SURVEY_EVENT_NAME } } },
           profile: { data: { type: 'profile', attributes: r.email ? { email: r.email } : { _kx: r.klaviyo_kx } } },
         },
       },
     }),
   })
-  if (!event.ok) throw new Error(`Klaviyo event ${event.status}`)
+  if (!event.ok) throw await klaviyoFail('Klaviyo event', event)
 }
