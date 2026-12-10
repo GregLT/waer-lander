@@ -291,7 +291,7 @@ function ThanksScreen({ code, returnUrl, copied, onCopy }: { code: string | null
       </div>
       <h2 style={{ ...s.heading, marginBottom:8 }}>Thank you.</h2>
       <p style={{ ...s.body, marginBottom:28, maxWidth:380 }}>
-        Your answers will help us make the quiz better. Here is your £10 off code, redeemable against any WAER product at waer.co. One use.
+        Your answers will help us make the quiz better. Here is your £10 off code, redeemable against any WAER product at waer.co with a £25 minimum spend. One use.
       </p>
       {code && (
         <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:16, padding:'18px 20px', border:'1px solid rgba(0,0,0,0.15)', borderRadius:4, background:'rgba(0,0,0,0.04)', width:'100%', maxWidth:380, marginBottom:28 }}>
